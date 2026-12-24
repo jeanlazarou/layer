@@ -49,6 +49,13 @@ type checker struct {
 	layer       string // layer whose code is being checked ("" = top level)
 	issues      []CheckIssue
 	seen        map[string]bool // de-duplicates identical issues at one position
+
+	// onRef, when set, is told about every reference to a layer-level name
+	// (not a local value), defined or not: qualifier is x in x.f ("" when
+	// unqualified), call whether the reference is the function of a call.
+	// Describe uses it to build the call graph.
+	onRef  func(node ast.Node, qualifier, name string, call bool)
+	callee ast.Node // the Function of the call being walked
 }
 
 func (c *checker) report(node ast.Node, msg string) {
@@ -154,19 +161,22 @@ func (c *checker) walk(node ast.Node, sc *scope) {
 		}
 
 	case *ast.RecordLiteral:
-		for _, v := range n.Fields {
+		for _, v := range inSourceOrder(n.Fields) {
 			c.walk(v, sc)
 		}
 
 	case *ast.RecordUpdate:
 		c.walk(n.Record, sc)
-		for _, v := range n.Fields {
+		for _, v := range inSourceOrder(n.Fields) {
 			c.walk(v, sc)
 		}
 
 	case *ast.Identifier:
 		if sc.has(n.Name) {
 			return
+		}
+		if c.onRef != nil {
+			c.onRef(n, "", n.Name, c.callee == node)
 		}
 		if len(lc.LayersDefining(n.Name)) == 0 {
 			c.report(n, c.undefinedMessage(n.Name))
@@ -184,6 +194,9 @@ func (c *checker) walk(node ast.Node, sc *scope) {
 		}
 		if sc.has(ident.Name) {
 			return // record field access on a local value; checked at runtime
+		}
+		if c.onRef != nil {
+			c.onRef(n, ident.Name, n.Member, c.callee == node)
 		}
 		if !c.layerActive(ident.Name) {
 			if c.knownLayers[ident.Name] {
@@ -208,6 +221,7 @@ func (c *checker) walk(node ast.Node, sc *scope) {
 		c.walk(n.Body, sc.with(n.Params...))
 
 	case *ast.FunctionCall:
+		c.callee = n.Function
 		c.walk(n.Function, sc)
 		for _, a := range n.Arguments {
 			c.walk(a, sc)
@@ -274,6 +288,23 @@ var builtinProviders = map[string]string{
 	"exists": "data", "delete": "data", "list_files": "data", "read_json": "data",
 	"write_json": "data", "parse_json": "data", "to_json": "data", "get": "data", "set": "data",
 	"delete_key": "data", "keys": "data", "clear": "data",
+}
+
+// inSourceOrder returns a record's field values in the order they appear in
+// the source (fields are kept in a map), so walks are deterministic.
+func inSourceOrder(fields map[string]ast.Node) []ast.Node {
+	values := make([]ast.Node, 0, len(fields))
+	for _, v := range fields {
+		values = append(values, v)
+	}
+	sort.Slice(values, func(a, b int) bool {
+		pa, pb := values[a].Pos(), values[b].Pos()
+		if pa.Line != pb.Line {
+			return pa.Line < pb.Line
+		}
+		return pa.Column < pb.Column
+	})
+	return values
 }
 
 // patternBindings returns the names a pattern binds.

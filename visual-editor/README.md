@@ -32,6 +32,15 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
 - **Who answers each call?** (tree icon). For every function, it lists which layers define it, which one
   answers under its blend mode, and which are shadowed. Functions defined in several layers get a mode
   selector, which writes per-function modes (`blend: {fetch: fallback}`) into the program.
+- **Program graph** (cable icon, experimental). The whole program as patched modules: one row per active
+  layer (top first, under `main`), one column per function name, so a function's definitions stack like the
+  same pixel in image layers. Cords run from a caller to the definition that answers it: solid for calls,
+  dash-dot for explicit `core.f`, dotted for functions passed as values, red dots for undefined names. A
+  layer calling the definition below it, and open recursion climbing back up, run vertically in the column.
+  To limit the view, hide layers (the chips), show built-ins or unreached definitions, or click a function
+  to focus on it: what it uses, what uses it, or both, up to a **depth** you change by dragging the number
+  sideways, dimmed or **isolated**. Hovering previews a focus or a layer; hovering a function's blend
+  mode (the chip above its column) previews the rewiring before you pick it. Double-click opens the code.
 - **Examples** menu with every program from [`examples/`](../examples/), plus **Open/Save** of `.layer`
   files (Save keeps hidden layers). Your work is also kept in the browser's localStorage between visits.
 - **Interactive apps.** When the main expression returns `app({init, update, view})`, the Output panel runs
@@ -60,6 +69,7 @@ static UI.
 frontend/src/
   App.tsx                     state, toolbar, running, app sessions (messages, time travel, hot reload)
   program.ts                  editor state ⇄ Layer source; maps errors back to layers
+  graph.ts                    program graph: nodes/cords from describeLayer, focus, layout, cord routing
   defaults.ts                 the project shown on first visit
   examples.ts                 bundles ../../examples/*.layer
   storage.ts                  localStorage workspace
@@ -70,6 +80,8 @@ frontend/src/
     OutputConsole.tsx         logs, results, clickable errors, UI preview, app inspector
     UIPreview.tsx             renders ui-layer XML as live components; buttons/inputs send messages
     ResolutionPanel.tsx       "who answers each call?"
+    ProgramGraph.tsx          the program graph (patch bay)
+    ScrubNumber.tsx           a number changed by dragging sideways (graph depth)
     HelpDialog.tsx
   wasm/
     layerWasm.ts              loads public/layer.wasm; typed run/describe/split calls

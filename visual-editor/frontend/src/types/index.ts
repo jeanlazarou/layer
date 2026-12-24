@@ -95,10 +95,41 @@ export interface AppSession {
   index: number
 }
 
+/** A layer-level name used by a definition or by the main expression. */
+export interface Reference {
+  name: string
+  /** The layer named in core.f; absent for an unqualified name. */
+  qualifier?: string
+  /** Layers whose definitions answer it, top first; empty when undefined. */
+  targets: string[]
+  /** false when only used as a value, e.g. map(xs, double). */
+  call: boolean
+  count: number
+  /** First use, in the assembled program. */
+  line: number
+  column: number
+}
+
+/** One function defined by an active layer, with what its body refers to. */
+export interface Definition {
+  layer: string
+  name: string
+  params: string[]
+  /** Position in the assembled program. */
+  line: number
+  column: number
+  refs: Reference[]
+}
+
 export interface Description {
   blendMode: BlendMode
+  /** Bottom of the stack first. */
   layers: { name: string; pure: boolean; defines: string[] }[]
   resolutions: { name: string; layers: string[]; mode: BlendMode }[]
+  /** The call graph: definitions of the active layers, in source order. */
+  definitions: Definition[]
+  /** Names the main expression refers to. */
+  main: Reference[]
 }
 
 export interface DescribeResult {

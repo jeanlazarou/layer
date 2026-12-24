@@ -3,6 +3,8 @@ package runner
 import (
 	"strings"
 	"testing"
+
+	"github.com/jeanlazarou/layer/pkg/interpreter"
 )
 
 func TestRunReportsKinds(t *testing.T) {
@@ -66,6 +68,98 @@ func TestDescribe(t *testing.T) {
 	res = Describe("@layers [core]\n@layer core {\n fn f(x) = typo(x)\n}\n1")
 	if !res.Success || res.Description == nil || len(res.Errors) != 1 {
 		t.Errorf("with a check error: %+v", res)
+	}
+}
+
+// describeRefs renders references as "name>targets" ("core.f>core",
+// "~double>core" for a value use, "typo>" when nothing answers).
+func describeRefs(refs []interpreter.Reference) string {
+	var parts []string
+	for _, r := range refs {
+		s := r.Name
+		if r.Qualifier != "" {
+			s = r.Qualifier + "." + s
+		}
+		if !r.Call {
+			s = "~" + s
+		}
+		parts = append(parts, s+">"+strings.Join(r.Targets, "+"))
+	}
+	return strings.Join(parts, " ")
+}
+
+func TestDescribeCallGraph(t *testing.T) {
+	graph := func(source string) map[string]string {
+		t.Helper()
+		res := Describe(source)
+		if !res.Success || res.Description == nil {
+			t.Fatalf("%+v", res)
+		}
+		out := map[string]string{"main": describeRefs(res.Description.Main)}
+		for _, d := range res.Description.Definitions {
+			out[d.Layer+"."+d.Name] = describeRefs(d.Refs)
+		}
+		return out
+	}
+	expect := func(got map[string]string, want map[string]string) {
+		t.Helper()
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s: got %q, want %q", k, got[k], v)
+			}
+		}
+	}
+
+	// Override: unqualified calls reach the top definition, recursion
+	// included (open recursion); core.f is explicit; locals are not
+	// references; a function passed as a value is not a call.
+	expect(graph(`@layers [core, debug]
+@layer core {
+  fn double(x) = x * 2
+  fn power(b, e) = if e == 0 then 1 else b * power(b, e - 1)
+  fn all(xs) = map(xs, double)
+}
+@layer debug {
+  fn power(b, e) = trace("power", core.power)(b, e)
+}
+let n = 3 in [power(2, n), all([n]), typo(n)]`), map[string]string{
+		"core.power":  "power>debug",
+		"core.all":    "map>core ~double>core",
+		"debug.power": "trace>debug ~core.power>core",
+		"main":        "power>debug all>core typo>",
+	})
+
+	// Combining modes reach every definer, top first, but recursion from a
+	// participating layer stays in that layer.
+	expect(graph(`@layers [core, tax] blend: {total: chain}
+@layer core {
+  fn total(items) =
+    match items with
+    | [] -> 0
+    | [h, ...rest] -> h + total(rest)
+}
+@layer tax {
+  fn total(amount) = amount * 1.25
+}
+total([1, 2])`), map[string]string{
+		"core.total": "total>core",
+		"tax.total":  "",
+		"main":       "total>tax+core",
+	})
+
+	// References are in source order, record fields included (they are
+	// stored in a map): the editor lays out its graph from this order.
+	for range 10 {
+		expect(graph(`@layers [core]
+@layer core {
+  fn a() = 1
+  fn b() = 2
+  fn c() = 3
+  fn d() = 4
+}
+{z: d(), y: c(), x: {m | k: b()}, w: a()}`), map[string]string{
+			"main": "d>core c>core ~m> b>core a>core",
+		})
 	}
 }
 

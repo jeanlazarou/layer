@@ -24,12 +24,14 @@ import AccountTreeIcon from '@mui/icons-material/AccountTree'
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
 import MenuBookIcon from '@mui/icons-material/MenuBook'
 import CloseFullscreenIcon from '@mui/icons-material/CloseFullscreen'
+import CableIcon from '@mui/icons-material/Cable'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 
 import LayerStack from './components/LayerStack'
 import CodeEditor from './components/CodeEditor'
 import OutputConsole, { IDLE_OUTPUT, type OutputState } from './components/OutputConsole'
 import ResolutionPanel from './components/ResolutionPanel'
+import ProgramGraph from './components/ProgramGraph'
 import HelpDialog from './components/HelpDialog'
 import MenuTooltip from './components/MenuTooltip'
 import { describeProgram, runProgram, splitLayerFile } from './wasm/layerWasm'
@@ -64,6 +66,11 @@ function App() {
   const [runIssues, setRunIssues] = useState<{ source: string; issues: LocatedIssue[] }>({ source: '', issues: [] })
 
   const [showResolution, setShowResolution] = useState(() => window.innerWidth >= 1200)
+  const [showGraph, setShowGraph] = useState(false)
+  // Blend settings being previewed in the graph (hovering a mode), and the
+  // program described with them.
+  const [blendPreview, setBlendPreview] = useState<BlendSettings | null>(null)
+  const [previewDescription, setPreviewDescription] = useState<Description | null>(null)
   const [helpOpen, setHelpOpen] = useState(false)
   const [consoleMaximized, setConsoleMaximized] = useState(false)
   const [examplesAnchor, setExamplesAnchor] = useState<HTMLElement | null>(null)
@@ -101,6 +108,20 @@ function App() {
       clearTimeout(t)
     }
   }, [program])
+
+  useEffect(() => {
+    if (!blendPreview) {
+      setPreviewDescription(null)
+      return
+    }
+    let cancelled = false
+    void describeProgram(buildProgram(layers, mainCode, blendPreview).source).then(res => {
+      if (!cancelled) setPreviewDescription(res.success && res.description ? res.description : null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [blendPreview, layers, mainCode])
 
   // Runtime errors only stay on screen while the program is unchanged.
   const issues = useMemo(() => {
@@ -218,10 +239,23 @@ function App() {
   const handleIssueClick = (issue: LocatedIssue) => {
     if (!issue.target) return
     setSelectedLayerId(issue.target)
+    setShowGraph(false)
     // Let the editor switch buffers before revealing the line.
     setTimeout(() => setReveal({ line: issue.targetLine, column: issue.targetColumn, nonce: Date.now() }), 0)
     setConsoleMaximized(false)
   }
+
+  // Open the code at a position of the assembled program (from the graph).
+  const openProgramPosition = (line: number, column: number) =>
+    handleIssueClick(locateIssue({ kind: 'check', line, column, message: '' }, program))
+
+  const setFunctionMode = (name: string, mode: BlendMode | null) =>
+    setBlend(prev => {
+      const perFunction = { ...prev.perFunction }
+      if (mode) perFunction[name] = mode
+      else delete perFunction[name]
+      return { ...prev, perFunction }
+    })
 
   // ── Projects ───────────────────────────────────────────────────────────────
   const loadSource = async (source: string, name: string) => {
@@ -373,6 +407,17 @@ function App() {
               <SaveIcon />
             </IconButton>
           </Tooltip>
+          <Tooltip title="Program graph: the whole program as patched modules">
+            <IconButton
+              color="inherit"
+              aria-label="Program graph"
+              aria-pressed={showGraph}
+              onClick={() => setShowGraph(v => !v)}
+              sx={{ bgcolor: showGraph ? 'rgba(255,255,255,0.15)' : 'transparent' }}
+            >
+              <CableIcon />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="Who answers each call?">
             <IconButton
               color="inherit"
@@ -438,17 +483,32 @@ function App() {
         <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           <PanelGroup direction="vertical">
             <Panel defaultSize={60} minSize={20}>
-              <CodeEditor
-                bufferId={bufferId}
-                code={selectedLayer ? selectedLayer.code : mainCode}
-                title={editorTitle}
-                color={selectedLayer ? selectedLayer.color : '#455a64'}
-                badge={editorBadge}
-                issues={bufferIssues}
-                onChange={handleCodeChange}
-                onRun={() => void handleRun()}
-                reveal={reveal}
-              />
+              {/* Both stay mounted: the graph keeps its focus and filters while you edit. */}
+              <Box sx={{ height: '100%', display: showGraph ? 'none' : 'block' }}>
+                <CodeEditor
+                  bufferId={bufferId}
+                  code={selectedLayer ? selectedLayer.code : mainCode}
+                  title={editorTitle}
+                  color={selectedLayer ? selectedLayer.color : '#455a64'}
+                  badge={editorBadge}
+                  issues={bufferIssues}
+                  onChange={handleCodeChange}
+                  onRun={() => void handleRun()}
+                  reveal={reveal}
+                />
+              </Box>
+              <Box sx={{ height: '100%', display: showGraph ? 'block' : 'none' }}>
+                <ProgramGraph
+                  active={showGraph}
+                  description={previewDescription ?? description}
+                  previewing={!!previewDescription}
+                  layers={layers}
+                  blend={blend}
+                  onOpen={openProgramPosition}
+                  onFunctionModeChange={setFunctionMode}
+                  onBlendPreview={setBlendPreview}
+                />
+              </Box>
             </Panel>
             <PanelResizeHandle>
               <Box sx={{ height: '4px', bgcolor: 'divider', cursor: 'row-resize', '&:hover': { bgcolor: 'primary.main' } }} />
@@ -463,14 +523,7 @@ function App() {
               description={description}
               layers={layers}
               blend={blend}
-              onFunctionModeChange={(name, mode) =>
-                setBlend(prev => {
-                  const perFunction = { ...prev.perFunction }
-                  if (mode) perFunction[name] = mode
-                  else delete perFunction[name]
-                  return { ...prev, perFunction }
-                })
-              }
+              onFunctionModeChange={setFunctionMode}
             />
           </Box>
         )}
