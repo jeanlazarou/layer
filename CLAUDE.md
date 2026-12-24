@@ -139,6 +139,11 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   count code points, not UTF-16 units — after checking the text there; App refuses them when the
   description is older than the program (`describedSource`). They re-run like structural changes and keep
   one undo snapshot. Tests find cords by `data-cord` and click points from `getPointAtLength`.
+  A node's radial menu (`components/RadialMenu.tsx`, right-click / Shift+F10) keeps every action in a fixed
+  place and disables the ones that don't apply, with the reason. Wrapping adds a layer above the answering
+  definition (`repatch.ts` `wrapInLayer`); hiding a layer is a graph edit too, so both can be undone. It
+  portals with `react-dom`'s `createPortal`: MUI's `Portal` mounts its children a render late, after the
+  effect that focuses the menu. Playwright waits forever to click an `aria-disabled` item: use `force`.
 - Blend dial (`components/BlendDial.tsx`, graph column headers): turning previews the rewiring (`blendPreview`)
   and shows each mode's result from preview runs — `executeLayer(source, {preview: true})` /
   `runner.Options.Preview`: the data layer's in-memory store is restored (`interpreter.KeepStore`) and its

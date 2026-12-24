@@ -58,6 +58,13 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
   (`fn page(model) = ui.page(model)`), ready to change: that is how a function defined in one layer only
   gets a second definition to re-patch to (dragging its cord says so). The last change made in the graph
   can be undone there.
+  Right-click a function for its **radial menu**: focus, open code, **wrap in a layer**, blend mode, hide
+  its layer (turn it off, as the eye in the layer stack does), hide its row in the view. The actions are
+  always in the same places, so you can also press the right button, flick toward one and release; the
+  context-menu key or Shift+F10 opens it from the keyboard. One that doesn't apply stays dimmed and says
+  why. Wrapping adds a layer just above the definition, `wrap_factorial` with
+  `fn factorial(n) = debug.factorial(n)`: it answers in its place and does the same until you edit it
+  (impure when the wrapped layer is).
 - **Examples** menu with every program from [`examples/`](../examples/), plus **Open/Save** of `.layer`
   files (Save keeps hidden layers). Your work is also kept in the browser's localStorage between visits.
 - **Interactive apps.** When the main expression returns `app({init, update, view})`, the Output panel runs
@@ -91,7 +98,7 @@ frontend/src/
   App.tsx                     state, toolbar, running, app sessions (messages, time travel, hot reload)
   program.ts                  editor state ⇄ Layer source; maps errors back to layers
   graph.ts                    program graph: nodes/cords from describeLayer, focus, layout, cord routing
-  repatch.ts                  edits from the graph: re-patch a reference, add a pass-through definition
+  repatch.ts                  edits from the graph: re-patch a reference, add a pass-through, wrap in a layer
   defaults.ts                 the project shown on first visit
   examples.ts                 bundles ../../examples/*.layer
   storage.ts                  localStorage workspace
@@ -106,6 +113,7 @@ frontend/src/
     ResolutionPanel.tsx       "who answers each call?"
     ProgramGraph.tsx          the program graph (patch bay)
     BlendDial.tsx             rotary dial for a function's blend mode, with each mode's result
+    RadialMenu.tsx            pie menu (a graph node's actions): click, flick or keys
     XYPad.tsx                 the ui layer's xy_pad (UIPreview renders it)
     ScrubNumber.tsx           a number changed by dragging sideways (graph depth)
     HelpDialog.tsx

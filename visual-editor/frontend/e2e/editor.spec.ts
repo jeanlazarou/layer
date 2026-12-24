@@ -443,6 +443,80 @@ test('dragging a patch cord re-plugs the call in the code, and undo puts it back
   await expect(page.getByRole('button', { name: 'undo', exact: true })).toHaveCount(0)
 })
 
+test('a node radial menu wraps a definition in a layer, hides a layer, and works by flick and keys', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }) // nodes move at once when the layout changes
+  await openEditor(page)
+  await run(page)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  const node = (name: string) => page.getByRole('button', { name, exact: true })
+  const menu = (name: string) => page.getByRole('menu', { name: `${name} actions` })
+  const action = (name: string, label: string) => menu(name).getByRole('menuitem', { name: label, exact: true })
+
+  // Right-click, then click an action: wrap debug.factorial, the definition that answers factorial.
+  await node('debug.factorial').click({ button: 'right' })
+  await action('debug.factorial', 'wrap in a layer').hover()
+  await expect(menu('debug.factorial').getByRole('status')).toContainText('add a layer above debug')
+  await action('debug.factorial', 'wrap in a layer').click()
+  await expect(menu('debug.factorial')).toHaveCount(0)
+  await expect(page.getByText('✓ wrapped debug.factorial in wrap_factorial')).toBeVisible()
+  await expect(node('wrap_factorial.factorial')).toBeVisible()
+  await expect(layerCard(page, 'wrap_factorial')).toContainText('impure') // it calls debug, an impure layer
+  await expect(output(page)).toContainText('⇒ 120')
+  await expect(output(page)).toContainText('[INFO] factorial(5)') // it does the same until edited
+  await page.getByRole('button', { name: 'undo', exact: true }).click()
+  await expect(node('wrap_factorial.factorial')).toHaveCount(0)
+  await expect(layerCard(page, 'wrap_factorial')).toHaveCount(0)
+
+  // An action that doesn't apply stays in place and says why; Esc closes the menu only.
+  await node('core.factorial').click() // focus
+  await node('core.factorial').click({ button: 'right' })
+  await expect(action('core.factorial', 'wrap in a layer')).toHaveAttribute('aria-disabled', 'true')
+  await action('core.factorial', 'wrap in a layer').hover()
+  await expect(menu('core.factorial').getByRole('status')).toContainText('debug.factorial answers calls to factorial: wrap that one')
+  await action('core.factorial', 'wrap in a layer').click({ force: true }) // aria-disabled: Playwright would wait for it
+  await expect(menu('core.factorial')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu('core.factorial')).toHaveCount(0)
+  await expect(node('core.factorial')).toHaveAttribute('aria-pressed', 'true') // still focused
+
+  // Flick: press the right button, move toward an action (up-left: hide row) and release.
+  const box = (await node('debug.factorial').boundingBox())!
+  const c = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await page.mouse.move(c.x, c.y)
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.move(c.x - 70, c.y - 40, { steps: 4 })
+  await page.mouse.up({ button: 'right' })
+  await expect(page.getByRole('button', { name: 'debug', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('button', { name: 'debug', exact: true }).click() // show the row again
+
+  // Hide the layer itself: the program re-runs without it; undo turns it back on.
+  await node('debug.factorial').click({ button: 'right' })
+  await action('debug.factorial', 'hide debug').click()
+  await expect(page.getByText('✓ hid debug')).toBeVisible()
+  await expect(output(page)).not.toContainText('[INFO] factorial(5)')
+  await expect(output(page)).toContainText('⇒ 120')
+  await page.getByRole('button', { name: 'undo', exact: true }).click()
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+
+  // Blend mode opens the column's mode menu, with each mode's result.
+  await node('debug.factorial').click({ button: 'right' })
+  await action('debug.factorial', 'blend mode').click()
+  await expect(page.getByRole('menuitem', { name: /^Chain/ })).toContainText(/[⇒✕] /)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menuitem', { name: /^Chain/ })).toHaveCount(0)
+
+  // Keys: Shift+F10 opens it on the focused node, arrows go around, Enter chooses.
+  await node('core.factorial').focus()
+  await page.keyboard.press('Shift+F10')
+  await expect(action('core.factorial', 'unfocus')).toBeFocused() // it is focused since the Esc check
+  await page.keyboard.press('ArrowRight')
+  await expect(action('core.factorial', 'open code')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Program graph' })).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => editorCode(page)).toContain(CORE_FACTORIAL) // core's code, not debug's
+})
+
 test('a patch cord with nowhere to go says how to give it somewhere', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }) // nodes move at once when the layout changes
   await openEditor(page)

@@ -38,7 +38,7 @@ import { describeProgram, runProgram, splitLayerFile } from './wasm/layerWasm'
 import { buildProgram, describeLocation, locateIssue, normalizeOrder, projectFromSplit, serializeProject, type Program } from './program'
 import { loadWorkspace, saveWorkspace } from './storage'
 import type { ScrubPhase } from './language/numberScrub'
-import { addDefinition, passThrough, repatchReference, type Code } from './repatch'
+import { addDefinition, passThrough, repatchReference, wrapInLayer, type Code } from './repatch'
 import { LiveRuns } from './liveRuns'
 import type { PadDrag } from './components/XYPad'
 import { EXAMPLES } from './examples'
@@ -48,6 +48,9 @@ import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep,
 const saved = loadWorkspace()
 
 const GRAPH_OUTDATED = 'The program changed since the graph was drawn: try again in a moment.'
+
+/** What re-runs the program by itself when it changes: the stack's structure. */
+const structureOf = (layers: Layer[], blend: BlendSettings) => JSON.stringify([layers.map(l => [l.id, l.enabled, l.impure ?? false]), blend])
 
 /** ", blend: chain, 2 per-function modes" for status messages. */
 function describeBlend(blend: BlendSettings): string {
@@ -274,7 +277,7 @@ function App() {
   // reorder, purity, blend mode) — the core interaction of the editor.
   const runRef = useRef(handleRun)
   runRef.current = handleRun
-  const structureKey = JSON.stringify([layers.map(l => [l.id, l.enabled, l.impure ?? false]), blend])
+  const structureKey = structureOf(layers, blend)
   useEffect(() => {
     if (hasRun.current) void runRef.current()
   }, [structureKey])
@@ -314,7 +317,9 @@ function App() {
   const applyCode = (code: Code) => {
     setLayers(code.layers)
     setMainCode(code.mainCode)
-    setEditRunTick(t => t + 1) // re-run like a structural change, once the new program has rendered
+    // Re-run like a structural change, once the new program has rendered (a
+    // structural edit — a layer added or turned off — re-runs by itself).
+    if (structureOf(code.layers, blend) === structureKey) setEditRunTick(t => t + 1)
   }
   const applyGraphEdit = (label: string, outcome: ReturnType<typeof repatchReference>): string | null => {
     if (!outcome.ok) return outcome.error
@@ -328,6 +333,19 @@ function App() {
     const layer = layers.find(l => l.enabled && l.name === layerName)
     if (!layer) return 'That layer is not active any more.'
     return applyGraphEdit(`added ${layerName}.${name}`, addDefinition({ layers, mainCode }, layer.id, passThrough(name, params, lower)))
+  }
+  const handleWrapInLayer = (layerName: string, name: string, params: string[]) => {
+    const layer = layers.find(l => l.enabled && l.name === layerName)
+    if (!layer) return 'That layer is not active any more.'
+    const outcome = wrapInLayer({ layers, mainCode }, layer.id, name, params)
+    return applyGraphEdit(`wrapped ${layerName}.${name} in ${outcome.layerName ?? 'a new layer'}`, outcome)
+  }
+  const handleHideLayer = (layerName: string) => {
+    const layer = layers.find(l => l.enabled && l.name === layerName)
+    if (!layer) return 'That layer is not active any more.'
+    if (layer.name === 'core') return 'core is always active.'
+    const code = { layers: layers.map(l => (l.id === layer.id ? { ...l, enabled: false } : l)), mainCode }
+    return applyGraphEdit(`hid ${layerName}`, { ok: true, code })
   }
   const undoable = graphEdit && graphEdit.after.layers === layers && graphEdit.after.mainCode === mainCode ? graphEdit : null
   const undoGraphEdit = () => {
@@ -608,6 +626,8 @@ function App() {
                   previewRun={previewRun}
                   onRepatch={handleRepatch}
                   onAddPassThrough={handleAddPassThrough}
+                  onWrapInLayer={handleWrapInLayer}
+                  onHideLayer={handleHideLayer}
                   lastEdit={undoable ? { label: undoable.label, undo: undoGraphEdit } : null}
                 />
               </Box>

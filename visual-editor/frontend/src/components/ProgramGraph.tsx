@@ -28,12 +28,14 @@ import {
 } from '../graph'
 import ScrubNumber from './ScrubNumber'
 import BlendDial, { shortResult, type ModeResult } from './BlendDial'
+import RadialMenu, { type RadialItem } from './RadialMenu'
 
 // The whole program as a patch bay: definitions are modules, references are
 // patch cords from a caller's output port to the input port of the
 // definition that answers it. Focusing a node limits the view to its part of
 // the program; hovering previews before committing. Cords can be re-plugged
-// (the code is rewritten), and empty sockets add a definition to a layer.
+// (the code is rewritten), empty sockets add a definition to a layer, and a
+// node's radial menu (right-click) gathers what can be done with it.
 
 /** Depth value meaning "follow every step". */
 const ALL_STEPS = 6
@@ -70,6 +72,10 @@ interface ProgramGraphProps {
   onRepatch: (ref: Reference, to: string | null, label: string) => string | null
   /** Add `fn name(params) = lower.name(params)` to a layer. Returns an error or null. */
   onAddPassThrough: (layer: string, name: string, params: string[], lower: string) => string | null
+  /** Wrap a layer's definition of `name` in a new layer just above it. Returns an error or null. */
+  onWrapInLayer: (layer: string, name: string, params: string[]) => string | null
+  /** Turn a layer off, as its eye in the layer stack does. Returns an error or null. */
+  onHideLayer: (layer: string) => string | null
   /** The last edit made from the graph, while it can be undone. */
   lastEdit: { label: string; undo: () => void } | null
 }
@@ -254,7 +260,22 @@ function Port({ side, lit, color, connected }: { side: 'in' | 'out'; lit: boolea
   )
 }
 
-const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previewing, layers, blend, onOpen, onFunctionModeChange, onBlendPreview, previewRun, onRepatch, onAddPassThrough, lastEdit }) => {
+const ProgramGraph: React.FC<ProgramGraphProps> = ({
+  active,
+  description,
+  previewing,
+  layers,
+  blend,
+  onOpen,
+  onFunctionModeChange,
+  onBlendPreview,
+  previewRun,
+  onRepatch,
+  onAddPassThrough,
+  onWrapInLayer,
+  onHideLayer,
+  lastEdit,
+}) => {
   const [hiddenRows, setHiddenRows] = useState<Set<string>>(new Set())
   const [showBuiltins, setShowBuiltins] = useState(false)
   const [showUnreached, setShowUnreached] = useState(true)
@@ -283,6 +304,8 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
   const [modeResults, setModeResults] = useState<{ name: string; results: Partial<Record<BlendMode, ModeResult>> } | null>(null)
   const resultsRun = useRef(0)
   const [dialTurning, setDialTurning] = useState(false)
+  // A node's radial menu: where it opened, and how (a held right button, the keyboard).
+  const [radial, setRadial] = useState<{ id: string; x: number; y: number; pressed: boolean; keyboard: boolean; opener: HTMLElement } | null>(null)
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const endDrag = useRef<(() => void) | null>(null)
   useEffect(() => () => endDrag.current?.(), [])
@@ -394,6 +417,78 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
   // ── Re-patching ──
   const patch = (edge: GraphEdge, to: string | null) => setNotice(onRepatch(edge.ref, to, describePatch(graph, edge, to).label))
   const addSlot = (slot: Slot) => setNotice(onAddPassThrough(slot.row, slot.name, slot.params, slot.lower))
+
+  // ── Radial menu ──
+  // Always the same actions in the same places; the ones that don't apply say why.
+  const radialItems = (n: GraphNode): RadialItem[] => {
+    const res = graph.modes.get(n.name)
+    const layerRow = n.kind === 'def' || n.kind === 'builtin'
+    const definers = res?.layers ?? []
+    const wrapWhy =
+      n.kind === 'main'
+        ? 'the main expression is not a function'
+        : n.kind === 'builtin'
+          ? `built-ins are not wrapped from here: define ${n.name} in a layer to change it`
+          : n.kind === 'missing'
+            ? `${n.name} is not defined anywhere`
+            : res && res.mode !== 'override'
+              ? `${n.name} combines its definitions (${res.mode}): another one would join the combination and change the result`
+              : n.shadowedBy
+                ? `${n.shadowedBy}.${n.name} answers calls to ${n.name}: wrap that one`
+                : null
+    const hideWhy = !layerRow ? 'it is not in a layer' : n.row === 'core' ? 'core is always active' : null
+    return [
+      {
+        id: 'focus',
+        label: focused === n.id ? 'unfocus' : 'focus',
+        hint: focused === n.id ? 'show the whole program again' : `show only ${nodeLabel(n)}'s part of the program`,
+      },
+      n.line !== undefined
+        ? { id: 'open', label: 'open code', hint: n.kind === 'missing' ? 'where it is first used' : 'in the code editor' }
+        : { id: 'open', label: 'open code', hint: 'a built-in has no code to open', disabled: true },
+      wrapWhy
+        ? { id: 'wrap', label: 'wrap in a layer', hint: wrapWhy, disabled: true }
+        : {
+            id: 'wrap',
+            label: 'wrap in a layer',
+            hint: `add a layer above ${n.row} with ${n.name}(${n.params.join(', ')}) = ${n.row}.${n.name}(…): it answers in its place and does the same until you edit it`,
+          },
+      definers.length > 1 && n.kind === 'def'
+        ? { id: 'blend', label: 'blend mode', hint: `${n.name}: ${res!.mode} — how its ${definers.length} definitions combine` }
+        : { id: 'blend', label: 'blend mode', hint: n.kind === 'def' ? `only ${n.row} defines ${n.name}: there is nothing to combine` : 'only for functions defined in several layers', disabled: true },
+      hideWhy
+        ? { id: 'hide', label: 'hide layer', hint: hideWhy, disabled: true }
+        : { id: 'hide', label: `hide ${n.row}`, hint: `turn ${n.row} off, as its eye in the layer stack does (undo here)` },
+      layerRow
+        ? { id: 'hide-row', label: 'hide row', hint: `hide ${n.row} in this view only: the layer stays active` }
+        : { id: 'hide-row', label: 'hide row', hint: 'only layer rows can be hidden', disabled: true },
+    ]
+  }
+  const openRadial = (n: GraphNode, at: { x: number; y: number }, how: { pressed: boolean; keyboard: boolean }, opener: HTMLElement) => {
+    setHover(null)
+    setRadial({ id: n.id, ...at, ...how, opener })
+  }
+  const closeRadial = (refocus: boolean) => {
+    if (refocus) radial?.opener.focus()
+    setRadial(null)
+  }
+  const radialAction = (n: GraphNode, action: string) => {
+    closeRadial(true)
+    if (action === 'focus') setFocus(focused === n.id ? null : n.id)
+    else if (action === 'open') {
+      setFocus(n.id)
+      open(n)
+    } else if (action === 'wrap') setNotice(onWrapInLayer(n.row, n.name, n.params))
+    else if (action === 'blend') {
+      const chip = canvasRef.current?.querySelector<HTMLElement>(`[data-blend-chip="${CSS.escape(n.name)}"]`)
+      if (chip) {
+        setModeMenu({ name: n.name, anchor: chip })
+        void compareModes(n.name)
+      }
+    } else if (action === 'hide') setNotice(onHideLayer(n.row))
+    else if (action === 'hide-row') toggleRow(n.row)
+  }
+  const radialNode = radial ? graph.nodes.get(radial.id) : undefined
 
   // Press on a cord: a drag re-plugs its end, a click opens its menu.
   const grabCord = (event: React.PointerEvent, edge: GraphEdge) => {
@@ -579,7 +674,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
           !notice &&
           !previewing && (
             <Typography sx={{ fontSize: '0.7rem', color: '#71717a' }}>
-              Click a function to focus on its part of the program · double-click to open its code · drag a cord onto another definition to re-patch it · ＋ adds a definition
+              Click a function to focus on its part of the program · double-click to open its code · right-click for more · drag a cord onto another definition to re-patch it · ＋ adds a definition
             </Typography>
           )
         )}
@@ -708,6 +803,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
                           component="button"
                           type="button"
                           aria-label={`blend mode of ${col.name}`}
+                          data-blend-chip={col.name}
                           onClick={e => {
                             setModeMenu({ name: col.name, anchor: e.currentTarget })
                             void compareModes(col.name)
@@ -796,7 +892,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
               const plugged = cordDrag?.over?.kind === 'node' && cordDrag.over.id === id
               const faded = cordDrag ? !candidate && id !== cordDrag.edge.from : dim
               return (
-                <Tooltip key={id} title={<NodeTip g={graph} n={n} />} describeChild disableInteractive enterDelay={700} placement="top">
+                <Tooltip key={id} title={radial ? '' : <NodeTip g={graph} n={n} />} describeChild disableInteractive enterDelay={700} placement="top">
                   <Box
                     component="button"
                     type="button"
@@ -807,6 +903,19 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
                     onDoubleClick={() => {
                       setFocus(id)
                       open(n)
+                    }}
+                    onPointerDown={e => {
+                      if (e.button !== 2 || cordDrag) return
+                      e.preventDefault()
+                      openRadial(n, { x: e.clientX, y: e.clientY }, { pressed: true, keyboard: false }, e.currentTarget)
+                    }}
+                    onMouseDown={e => e.button === 2 && e.preventDefault()} // keep the focus in the menu
+                    onContextMenu={e => e.preventDefault()}
+                    onKeyDown={e => {
+                      if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return
+                      e.preventDefault()
+                      const r = e.currentTarget.getBoundingClientRect()
+                      openRadial(n, { x: r.left + r.width / 2, y: r.top + r.height / 2 }, { pressed: false, keyboard: true }, e.currentTarget)
                     }}
                     onMouseEnter={() => setHover({ kind: 'node', id })}
                     onMouseLeave={() => setHover(null)}
@@ -973,6 +1082,20 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
             </Box>
           )}
         </Box>
+      )}
+
+      {radial && radialNode && (
+        <RadialMenu
+          x={radial.x}
+          y={radial.y}
+          title={nodeLabel(radialNode)}
+          color={colorOf(radialNode.row)}
+          items={radialItems(radialNode)}
+          pressed={radial.pressed}
+          keyboard={radial.keyboard}
+          onSelect={action => radialAction(radialNode, action)}
+          onClose={() => closeRadial(true)}
+        />
       )}
 
       <Menu anchorEl={modeMenu?.anchor} open={!!modeMenu} onClose={closeModeMenu}>

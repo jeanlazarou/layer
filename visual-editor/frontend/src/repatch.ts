@@ -1,10 +1,11 @@
 // Editing the program from the graph: re-patching a reference (f ↔ core.f
-// ↔ debug.f) and adding a pass-through definition to a layer. Edits are
+// ↔ debug.f), adding a pass-through definition to a layer, and wrapping a
+// definition in a new layer. Re-patching edits are
 // computed from the use positions of the program's description, and every
 // position is checked against the source first: if the code no longer reads
 // what the description says, nothing changes.
-import { locateIssue, type Program } from './program'
-import type { Layer, LayerId, Reference } from './types'
+import { colorFor, locateIssue, type Program } from './program'
+import { BUILTIN_LAYERS, isBuiltinLayer, isLayerPure, type Layer, type LayerId, type Reference } from './types'
 
 /** The code the editor holds. */
 export interface Code {
@@ -92,6 +93,33 @@ export function repatchReference(program: Program, code: Code, ref: Reference, t
 export function passThrough(name: string, params: string[], lower: string): string {
   const args = params.join(', ')
   return `fn ${name}(${args}) = ${lower}.${name}(${args})`
+}
+
+/**
+ * A new layer just above `layerId` holding `fn name(…) = layer.name(…)`. Put
+ * above the definition that answers the name, it answers in its place and
+ * does the same until edited: a place to change the function in. It is
+ * impure when the wrapped layer is, since a pure layer can't call an impure
+ * one.
+ */
+export function wrapInLayer(code: Code, layerId: LayerId, name: string, params: string[]): Outcome & { layerName?: string } {
+  const at = code.layers.findIndex(l => l.id === layerId)
+  if (at < 0) return { ok: false, error: 'That layer is gone.' }
+  const wrapped = code.layers[at]
+  const taken = new Set([...code.layers.map(l => l.name), ...BUILTIN_LAYERS, 'main'])
+  let layerName = `wrap_${name}`
+  for (let n = 2; taken.has(layerName); n++) layerName = `wrap_${name}_${n}`
+  const custom = code.layers.filter(l => !isBuiltinLayer(l.name)).length
+  const layer: Layer = {
+    id: `custom_${layerName}_${Date.now()}`,
+    name: layerName,
+    enabled: true,
+    color: colorFor(layerName, custom),
+    code: `${passThrough(name, params, wrapped.name)}\n`,
+    impure: isLayerPure(wrapped) ? undefined : true,
+  }
+  // The editor's order is top first: just above is just before.
+  return { ok: true, code: { ...code, layers: [...code.layers.slice(0, at), layer, ...code.layers.slice(at)] }, layerName }
 }
 
 /** Append a definition to a layer's code, after a blank line. */

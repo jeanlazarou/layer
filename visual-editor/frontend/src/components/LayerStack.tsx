@@ -238,6 +238,7 @@ const LayerCard: React.FC<LayerCardProps> = ({
               borderRadius: '50%',
               bgcolor: layer.color,
               mr: 0.75,
+              flexShrink: 0, // long names (wrap_factorial) must not squash it
             }}
           />
           <Typography variant="body2" sx={{ flexGrow: 1, fontWeight: 600, fontSize: '0.875rem' }}>
