@@ -127,6 +127,10 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
 - `src/program.ts` assembles editor state into a program (`buildProgram`) and maps interpreter positions back
   to a layer + line (`locateIssue`); the editor's layer order is top-first, the program's is bottom-first.
 - Live diagnostics call `describeLayer` (debounced) on every edit; runs call `executeLayer`.
+- Number scrubbing (`src/language/numberScrub.ts`): ⌥/Alt + drag on a number literal. Listeners go on
+  `editor.getContainerDomNode()` — `getDomNode()` is replaced whenever the model (buffer) changes. App
+  re-runs live (one waiting run at most; stops after a slow run until the release). Tests drive undo with
+  `editor.trigger(…, 'undo')`: Monaco's keybindings follow the user agent, which says Windows in Playwright.
 - Program graph (`src/graph.ts` model/layout, `components/ProgramGraph.tsx`): rows = layers, columns = function
   names. It renders nothing while hidden but keeps its state (focus, filters). Blend-mode hover previews
   re-describe the program with the previewed `BlendSettings` (App's `blendPreview`).

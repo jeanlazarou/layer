@@ -23,6 +23,11 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
   but is not listed in `@layers`), drag to reorder, add custom layers, and click a custom layer's
   `pure`/`impure` badge to toggle `@layer<impure>`. `core` is pinned at the bottom because the interpreter
   always places it there.
+- **Scrub numbers.** Hold **⌥/Alt** over a number literal in the code and drag sideways to change it (Shift:
+  steps of 10; decimals are kept). The program re-runs as the number changes, so the output (or a running
+  app's view) follows the drag; after a run slower than 150 ms it waits for the release instead, since
+  programs run on the page's main thread. The whole drag is one undo step. Digits in strings, comments and
+  names are not numbers; a minus sign is only produced where it means negation (`f(-1)`, not `n - -1`).
 - **Run** with the toolbar button or **⌘/Ctrl + Enter**. After the first run, toggling, reordering or changing
   the blend mode re-runs automatically, so you see the effect of each layer immediately.
 - **Blend mode** selector in the toolbar: override, chain, collect, fallback.
@@ -74,6 +79,7 @@ frontend/src/
   examples.ts                 bundles ../../examples/*.layer
   storage.ts                  localStorage workspace
   language/layerLanguage.ts   Monaco syntax highlighting + completion for Layer
+  language/numberScrub.ts     ⌥/Alt + drag on number literals (scrubbing)
   components/
     LayerStack.tsx            layer cards, purity badges, diff pills
     CodeEditor.tsx            Monaco wrapper with error markers

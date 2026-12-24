@@ -37,11 +37,15 @@ import MenuTooltip from './components/MenuTooltip'
 import { describeProgram, runProgram, splitLayerFile } from './wasm/layerWasm'
 import { buildProgram, describeLocation, locateIssue, normalizeOrder, projectFromSplit, serializeProject, type Program } from './program'
 import { loadWorkspace, saveWorkspace } from './storage'
+import type { ScrubPhase } from './language/numberScrub'
 import { EXAMPLES } from './examples'
 import { DEFAULT_LAYERS, DEFAULT_MAIN } from './defaults'
 import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep, type BlendMode, type BlendSettings, type Description, type Layer, type LayerId, type LocatedIssue, type RunResult } from './types'
 
 const saved = loadWorkspace()
+
+/** While scrubbing a number, a run slower than this stops live runs until the release. */
+const SLOW_SCRUB_RUN_MS = 150
 
 /** ", blend: chain, 2 per-function modes" for status messages. */
 function describeBlend(blend: BlendSettings): string {
@@ -162,29 +166,31 @@ function App() {
     setOutput({ status: 'done', success: res.success, result: res.result, kind: res.kind, logs: res.logs, errors: located })
   }
 
-  const run = (fresh: boolean) =>
-    enqueue(async () => {
-      hasRun.current = true
-      const prog = programRef.current
-      const session = sessionRef.current
-      const current = !fresh && session ? session.steps[session.index] : undefined
-      setOutput(prev => ({ ...prev, status: 'running', notice: undefined }))
-      const res = await runProgram(prog.source, current ? { model: current.model } : undefined)
-      if (res.success && res.kind === 'app') {
-        const step: AppStep = { msg: current?.msg, model: res.model, modelText: res.modelText ?? '', view: res.result }
-        if (session && current) {
-          const steps = [...session.steps]
-          steps[session.index] = step
-          setAppSession({ steps, index: session.index })
-        } else {
-          setAppSession({ steps: [step], index: 0 })
-        }
-      } else if (res.success) {
-        setAppSession(null)
+  // Run the latest program now (callers queue it with enqueue).
+  const runNow = async (fresh: boolean) => {
+    hasRun.current = true
+    const prog = programRef.current
+    const session = sessionRef.current
+    const current = !fresh && session ? session.steps[session.index] : undefined
+    setOutput(prev => ({ ...prev, status: 'running', notice: undefined }))
+    const res = await runProgram(prog.source, current ? { model: current.model } : undefined)
+    if (res.success && res.kind === 'app') {
+      const step: AppStep = { msg: current?.msg, model: res.model, modelText: res.modelText ?? '', view: res.result }
+      if (session && current) {
+        const steps = [...session.steps]
+        steps[session.index] = step
+        setAppSession({ steps, index: session.index })
+      } else {
+        setAppSession({ steps: [step], index: 0 })
       }
-      // On failure a running app keeps its last good view on screen.
-      showRun(res, prog)
-    })
+    } else if (res.success) {
+      setAppSession(null)
+    }
+    // On failure a running app keeps its last good view on screen.
+    showRun(res, prog)
+  }
+
+  const run = (fresh: boolean) => enqueue(() => runNow(fresh))
 
   const handleRun = () => run(false)
   const handleRestart = () => run(true)
@@ -214,6 +220,39 @@ function App() {
     const session = sessionRef.current
     if (session) setAppSession({ ...session, index })
   }
+
+  // Scrubbing a number in the code (⌥/Alt + drag) re-runs the program as the
+  // number changes. At most one run waits in the queue (it runs the latest
+  // code, so steps made meanwhile are not lost); once a run is slow, the
+  // rest wait for the release — programs run on the main thread.
+  const scrub = useRef({ active: false, dirty: false, waiting: false, slow: false })
+  const [scrubTick, setScrubTick] = useState(0)
+  const handleScrub = (phase: ScrubPhase) => {
+    const s = scrub.current
+    if (phase === 'start') {
+      s.active = true
+      s.slow = false
+      return
+    }
+    if (phase === 'step') s.dirty = true
+    else s.active = false
+    setScrubTick(t => t + 1) // run once the edit has re-rendered (programRef is then current)
+  }
+  const scrubRun = () => {
+    const s = scrub.current
+    if (!s.dirty || s.waiting || (s.active && s.slow)) return
+    s.waiting = true
+    void enqueue(async () => {
+      s.waiting = false
+      s.dirty = false
+      const started = performance.now()
+      await runNow(false)
+      if (performance.now() - started > SLOW_SCRUB_RUN_MS) s.slow = true
+    })
+  }
+  const scrubRunRef = useRef(scrubRun)
+  scrubRunRef.current = scrubRun
+  useEffect(() => scrubRunRef.current(), [scrubTick])
 
   // Re-run automatically when the stack's structure changes (toggle,
   // reorder, purity, blend mode) — the core interaction of the editor.
@@ -495,6 +534,7 @@ function App() {
                   onChange={handleCodeChange}
                   onRun={() => void handleRun()}
                   reveal={reveal}
+                  onScrub={handleScrub}
                 />
               </Box>
               <Box sx={{ height: '100%', display: showGraph ? 'block' : 'none' }}>

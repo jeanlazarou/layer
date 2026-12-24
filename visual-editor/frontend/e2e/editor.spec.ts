@@ -87,6 +87,65 @@ test('typing a mistake shows a live diagnostic before running', async ({ page })
   await expect(page.getByText('1 error', { exact: true })).toBeVisible()
 })
 
+/** The code shown in the editor. */
+function editorCode(page: Page) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return page.evaluate(() => (window as any).monaco.editor.getEditors()[0].getModel().getValue() as string)
+}
+
+/** Screen point inside the character at line:column of the shown buffer. */
+function charPoint(page: Page, line: number, column: number) {
+  return page.evaluate(
+    ([lineNumber, column]) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const editor = (window as any).monaco.editor.getEditors()[0]
+      const pos = editor.getScrolledVisiblePosition({ lineNumber, column })
+      const box = editor.getDomNode().getBoundingClientRect()
+      return { x: box.left + pos.left + 3, y: box.top + pos.top + pos.height / 2 }
+    },
+    [line, column],
+  )
+}
+
+test('Alt-dragging a number changes it and re-runs the program as it changes', async ({ page }) => {
+  await openEditor(page)
+  await page.getByText('Main Expression').click()
+  await setCode(page, 'factorial(5) # not 5')
+  await run(page)
+  await expect(output(page)).toContainText('⇒ 120')
+
+  // 5 px per step: drag 10 px right → 7, the output follows before the release.
+  const five = await charPoint(page, 1, 11)
+  await page.keyboard.down('Alt')
+  await page.mouse.move(five.x, five.y)
+  await page.mouse.down()
+  await page.mouse.move(five.x + 10, five.y, { steps: 4 })
+  await expect.poll(() => editorCode(page)).toBe('factorial(7) # not 5')
+  await expect(output(page)).toContainText('⇒ 5040')
+  await page.mouse.move(five.x - 15, five.y, { steps: 4 })
+  await expect.poll(() => editorCode(page)).toBe('factorial(2) # not 5')
+  await expect(output(page)).toContainText('⇒ 2')
+  await page.mouse.move(five.x + 30, five.y, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(() => editorCode(page)).toBe('factorial(11) # not 5')
+  await expect(output(page)).toContainText('⇒ 39916800')
+
+  // A digit in a comment is not a number literal.
+  const inComment = await charPoint(page, 1, 20)
+  await page.mouse.move(inComment.x, inComment.y)
+  await page.mouse.down()
+  await page.mouse.move(inComment.x + 30, inComment.y, { steps: 4 })
+  await page.mouse.up()
+  await page.keyboard.up('Alt')
+  expect(await editorCode(page)).toBe('factorial(11) # not 5')
+
+  // The whole drag is one undo step. (Monaco's command, not a shortcut: its
+  // keybindings follow the user agent, which says Windows, not the real OS.)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await page.evaluate(() => (window as any).monaco.editor.getEditors()[0].trigger('test', 'undo', null))
+  await expect.poll(() => editorCode(page)).toBe('factorial(5) # not 5')
+})
+
 test('runtime errors point at the layer and line, and clicking one jumps there', async ({ page }) => {
   await openEditor(page)
   await layerCard(page, 'core').click()
