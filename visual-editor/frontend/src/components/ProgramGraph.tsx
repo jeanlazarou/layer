@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Divider, GlobalStyles, ListItemText, ListSubheader, Menu, MenuItem, Tooltip, Typography } from '@mui/material'
 import { keyframes } from '@mui/material/styles'
-import type { BlendMode, BlendSettings, Description, Layer, Reference } from '../types'
+import type { BlendMode, BlendSettings, Description, Layer, PreviewOutcome, Reference } from '../types'
 import { BLEND_MODES } from '../types'
 import { colorFor } from '../program'
 import {
@@ -27,6 +27,7 @@ import {
   type PatchTargets,
 } from '../graph'
 import ScrubNumber from './ScrubNumber'
+import BlendDial, { shortResult, type ModeResult } from './BlendDial'
 
 // The whole program as a patch bay: definitions are modules, references are
 // patch cords from a caller's output port to the input port of the
@@ -39,6 +40,8 @@ const ALL_STEPS = 6
 const MIN_SCALE = 0.55
 /** Width of the label that follows a dragged cord. */
 const LABEL_W = 320
+/** Comparing modes stops after a run slower than this: programs run on the main thread. */
+const SLOW_PREVIEW_MS = 150
 const MAIN_COLOR = '#b0bec5'
 const MISSING_COLOR = '#ef4444'
 const mono = '"JetBrains Mono", ui-monospace, Menlo, monospace'
@@ -61,6 +64,8 @@ interface ProgramGraphProps {
   onFunctionModeChange: (name: string, mode: BlendMode | null) => void
   /** Show the program as it would be with these blend settings; null stops previewing. */
   onBlendPreview: (blend: BlendSettings | null) => void
+  /** What the program returns with these blend settings (a run without lasting effects). */
+  previewRun: (blend: BlendSettings) => Promise<PreviewOutcome>
   /** Point every use of a reference at a layer's definition (null: through the stack). Returns an error or null. */
   onRepatch: (ref: Reference, to: string | null, label: string) => string | null
   /** Add `fn name(params) = lower.name(params)` to a layer. Returns an error or null. */
@@ -177,6 +182,19 @@ function NodeTip({ g, n }: { g: Graph; n: GraphNode }) {
   )
 }
 
+/** A mode menu item's second line: what the mode does, and what the program returns with it. */
+function ModeSecondary({ help, result }: { help: string; result: ModeResult }) {
+  const r = shortResult(result, 80)
+  return (
+    <>
+      {help}
+      <Box component="span" sx={{ display: 'block', fontFamily: mono, fontSize: '0.7rem', color: { value: 'text.secondary', error: 'warning.dark', none: 'text.disabled' }[r.tone] }}>
+        {r.text}
+      </Box>
+    </>
+  )
+}
+
 function Toggle({ on, onClick, color, children, title, onPreview }: { on: boolean; onClick: () => void; color?: string; children: React.ReactNode; title: string; onPreview?: (active: boolean) => void }) {
   return (
     <Tooltip title={title} describeChild>
@@ -236,7 +254,7 @@ function Port({ side, lit, color, connected }: { side: 'in' | 'out'; lit: boolea
   )
 }
 
-const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previewing, layers, blend, onOpen, onFunctionModeChange, onBlendPreview, onRepatch, onAddPassThrough, lastEdit }) => {
+const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previewing, layers, blend, onOpen, onFunctionModeChange, onBlendPreview, previewRun, onRepatch, onAddPassThrough, lastEdit }) => {
   const [hiddenRows, setHiddenRows] = useState<Set<string>>(new Set())
   const [showBuiltins, setShowBuiltins] = useState(false)
   const [showUnreached, setShowUnreached] = useState(true)
@@ -261,6 +279,10 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
   const [cordDrag, setCordDrag] = useState<{ edge: GraphEdge; targets: PatchTargets; x: number; y: number; cx: number; cy: number; over: Drop | null } | null>(null)
   const [cordMenu, setCordMenu] = useState<{ edge: GraphEdge; targets: PatchTargets; left: number; top: number } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // What the program returns with each mode of one function (dial, mode menu).
+  const [modeResults, setModeResults] = useState<{ name: string; results: Partial<Record<BlendMode, ModeResult>> } | null>(null)
+  const resultsRun = useRef(0)
+  const [dialTurning, setDialTurning] = useState(false)
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const endDrag = useRef<(() => void) | null>(null)
   useEffect(() => () => endDrag.current?.(), [])
@@ -339,12 +361,31 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
   const counts = { defs: description.definitions.length, layers: description.layers.length }
   const focusNode = focused ? graph.nodes.get(focused)! : null
 
-  const previewMode = (name: string, mode: BlendMode | null) => {
+  const withMode = (name: string, mode: BlendMode | null): BlendSettings => {
     const perFunction = { ...blend.perFunction }
     if (mode) perFunction[name] = mode
     else delete perFunction[name]
-    onBlendPreview({ ...blend, perFunction })
+    return { ...blend, perFunction }
   }
+  const previewMode = (name: string, mode: BlendMode | null) => onBlendPreview(withMode(name, mode))
+
+  // Run the program once per mode of `name`, one after the other; after a
+  // slow run the remaining modes are not run.
+  const compareModes = async (name: string) => {
+    const run = ++resultsRun.current
+    const results: Partial<Record<BlendMode, ModeResult>> = {}
+    setModeResults({ name, results: { ...results } })
+    for (const { value } of BLEND_MODES) {
+      const started = performance.now()
+      results[value] = await previewRun(withMode(name, value))
+      if (run !== resultsRun.current) return
+      const slow = performance.now() - started > SLOW_PREVIEW_MS
+      if (slow) for (const m of BLEND_MODES) results[m.value] ??= 'slow'
+      setModeResults({ name, results: { ...results } })
+      if (slow) return
+    }
+  }
+  const resultsOf = (name: string) => (modeResults?.name === name ? modeResults.results : {})
   const closeModeMenu = () => {
     onBlendPreview(null)
     setModeMenu(null)
@@ -399,7 +440,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', stop)
       window.removeEventListener('keydown', key, true)
-      document.body.classList.remove('graph-patching')
+      document.body.classList.remove('graph-grabbing')
       endDrag.current = null
       setCordDrag(null)
     }
@@ -407,7 +448,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', stop)
     window.addEventListener('keydown', key, true)
-    document.body.classList.add('graph-patching')
+    document.body.classList.add('graph-grabbing')
     endDrag.current = stop
   }
 
@@ -448,7 +489,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
       // Escape inside the mode menu (a portal, but React events still bubble here) only closes the menu.
       onKeyDown={(e: React.KeyboardEvent) => e.key === 'Escape' && !modeMenu && !cordMenu && setFocus(null)}
     >
-      <GlobalStyles styles={{ 'body.graph-patching, body.graph-patching *': { cursor: 'grabbing !important', userSelect: 'none' } }} />
+      <GlobalStyles styles={{ 'body.graph-grabbing, body.graph-grabbing *': { cursor: 'grabbing !important', userSelect: 'none' } }} />
       {/* Filters: which part of the program to show */}
       <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, px: 1.5, py: 0.75, bgcolor: '#121216', borderBottom: '1px solid #26262e' }}>
         <Typography sx={{ fontSize: '0.8rem', fontWeight: 600, mr: 0.5 }}>Program graph</Typography>
@@ -535,14 +576,19 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
           </>
         ) : (
           !lastEdit &&
-          !notice && (
+          !notice &&
+          !previewing && (
             <Typography sx={{ fontSize: '0.7rem', color: '#71717a' }}>
               Click a function to focus on its part of the program · double-click to open its code · drag a cord onto another definition to re-patch it · ＋ adds a definition
             </Typography>
           )
         )}
         <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1 }}>
-          {previewing && <Typography sx={{ fontSize: '0.7rem', color: '#00d8ff', fontFamily: mono }}>● previewing blend mode: click to apply</Typography>}
+          {previewing && (
+            <Typography sx={{ fontSize: '0.7rem', color: '#00d8ff', fontFamily: mono }}>
+              ● previewing blend mode: {dialTurning ? 'release to apply · Esc cancels' : 'click to apply'}
+            </Typography>
+          )}
           {notice && (
             <Typography role="alert" sx={{ fontSize: '0.7rem', color: '#fbbf24', fontFamily: mono }}>
               {notice}
@@ -640,13 +686,32 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
                 }
                 return (
                   <Box key={col.name} className="graph-move" sx={{ position: 'absolute', left: col.x, top: 4, width: col.w, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0.5 }}>
+                    {res && res.layers.length > 1 && (
+                      <BlendDial
+                        name={col.name}
+                        mode={own ?? blend.mode} // the applied mode, not a previewed one
+                        explicit={!!own}
+                        stackMode={blend.mode}
+                        results={resultsOf(col.name)}
+                        onTurnStart={() => {
+                          setDialTurning(true)
+                          void compareModes(col.name)
+                        }}
+                        onTurnEnd={() => setDialTurning(false)}
+                        onPreview={mode => (mode ? previewMode(col.name, mode) : onBlendPreview(null))}
+                        onChange={mode => onFunctionModeChange(col.name, mode)}
+                      />
+                    )}
                     {res && res.layers.length > 1 ? (
                       <Tooltip describeChild title={`${col.name}() is defined in ${res.layers.join(', ')} (top first). Change how they combine; hover a mode to preview it.`}>
                         <Box
                           component="button"
                           type="button"
                           aria-label={`blend mode of ${col.name}`}
-                          onClick={e => setModeMenu({ name: col.name, anchor: e.currentTarget })}
+                          onClick={e => {
+                            setModeMenu({ name: col.name, anchor: e.currentTarget })
+                            void compareModes(col.name)
+                          }}
                           sx={{
                             fontFamily: mono,
                             fontSize: '0.62rem',
@@ -922,7 +987,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
               onFunctionModeChange(modeMenu.name, null)
             }}
           >
-            <ListItemText primary={`default (${blend.mode})`} secondary="Follow the stack's blend mode" />
+            <ListItemText primary={`default (${blend.mode})`} secondary={<ModeSecondary help="Follow the stack's blend mode" result={resultsOf(modeMenu.name)[blend.mode]} />} />
           </MenuItem>,
           ...BLEND_MODES.map(m => (
             <MenuItem
@@ -935,7 +1000,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
                 onFunctionModeChange(modeMenu.name, m.value)
               }}
             >
-              <ListItemText primary={m.label} secondary={m.help} />
+              <ListItemText primary={m.label} secondary={<ModeSecondary help={m.help} result={resultsOf(modeMenu.name)[m.value]} />} />
             </MenuItem>
           )),
         ]}

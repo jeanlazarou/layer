@@ -41,7 +41,7 @@ import type { ScrubPhase } from './language/numberScrub'
 import { addDefinition, passThrough, repatchReference, type Code } from './repatch'
 import { EXAMPLES } from './examples'
 import { DEFAULT_LAYERS, DEFAULT_MAIN } from './defaults'
-import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep, type BlendMode, type BlendSettings, type Description, type Layer, type LayerId, type LocatedIssue, type Reference, type RunResult } from './types'
+import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep, type BlendMode, type BlendSettings, type Description, type Layer, type LayerId, type LocatedIssue, type PreviewOutcome, type Reference, type RunResult } from './types'
 
 const saved = loadWorkspace()
 
@@ -326,6 +326,15 @@ function App() {
     applyCode(undoable.before)
   }
 
+  // What the program returns with other blend settings (the graph's blend
+  // dial and mode menu compare modes), without lasting effects.
+  const previewRun = async (preview: BlendSettings): Promise<PreviewOutcome> => {
+    const res = await runProgram(buildProgram(layers, mainCode, preview).source, { preview: true })
+    if (!res.success) return { text: res.errors[0]?.message ?? 'error', error: true }
+    if (res.kind === 'value') return { text: res.result }
+    return { text: res.kind === 'app' ? 'an app' : res.kind === 'ui' ? 'a view' : 'no result' }
+  }
+
   const setFunctionMode = (name: string, mode: BlendMode | null) =>
     setBlend(prev => {
       const perFunction = { ...prev.perFunction }
@@ -585,6 +594,7 @@ function App() {
                   onOpen={openProgramPosition}
                   onFunctionModeChange={setFunctionMode}
                   onBlendPreview={setBlendPreview}
+                  previewRun={previewRun}
                   onRepatch={handleRepatch}
                   onAddPassThrough={handleAddPassThrough}
                   lastEdit={undoable ? { label: undoable.label, undo: undoGraphEdit } : null}

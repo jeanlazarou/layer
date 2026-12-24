@@ -156,12 +156,12 @@ layer stack. Done:
   pass-through, `fn f(x) = core.f(x)`, to that layer. Sockets are offered only for names that resolve by
   override: in chain, collect or fallback a pass-through would join the combination and change the result.
 - **Scrubbable number literals**: ⌥/Alt + drag in the code; the program re-runs as the number changes.
+- **Rotary dial for blend modes**, in the graph's column headers: four detents (override, chain, collect,
+  fallback). Turning it previews the rewiring, and the dial shows what the program returns with each mode;
+  release applies. The results come from preview runs (`runner.Options.Preview`), which leave no trace.
 
 Proposed:
 
-- **Rotary dial for blend modes.** Four detents (override, chain, collect, fallback) on each function
-  defined in several layers, previewing the rewiring as it turns (the graph's mode chip already previews on
-  hover).
 - **XY pad.** Two values scrubbed together with a live re-run: two `-D` condition variables (which
   conditional layers are active), or two numeric fields of a running app's model.
 - **Radial menu on graph nodes.** Right-click: focus, open code, wrap in a layer, hide the layer, blend mode.
@@ -170,7 +170,8 @@ Proposed:
   editor.
 
 The live previews run the program on every change, on the main thread: see question D below. Scrubbing
-already stops live runs after a slow one; the previews would need the same guard, or a worker.
+stops live runs after a slow one, and the dial stops comparing modes after one; the hover preview would need
+the same guard, or a worker. Preview runs already exist for programs the user hasn't chosen.
 
 ---
 
@@ -189,8 +190,8 @@ already stops live runs after a slow one; the previews would need the same guard
    "who answers each call?" panel
 9. ~~**Partial application (`?` holes)**~~ ✅ implemented
 10. **Direct manipulation in the editor** — program graph ✅ (experimental, with re-patching and
-    pass-through sockets), scrubbable number literals ✅; dial, XY pad, radial menu and hover previews not
-    started
+    pass-through sockets), scrubbable number literals ✅, blend dial ✅; XY pad, radial menu and hover
+    previews not started
 
 ## Open design questions
 

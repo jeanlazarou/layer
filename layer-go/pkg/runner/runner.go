@@ -69,6 +69,10 @@ type Options struct {
 	// CheckOnly loads and checks the program without running the main
 	// expression.
 	CheckOnly bool
+	// Preview runs the program to show what a change would do, leaving no
+	// trace: the data layer's key-value store (data.set) is put back
+	// afterwards, and its built-ins that change files fail.
+	Preview bool
 
 	// The options below apply when the main expression returns an app.
 	//
@@ -114,6 +118,10 @@ func Run(source string, opts Options) (res Result) {
 
 	interp := interpreter.NewInterpreter()
 	interp.LogSink = opts.LogSink
+	if opts.Preview {
+		interp.Preview = true
+		defer interpreter.KeepStore()()
+	}
 	for k, v := range opts.Vars {
 		interp.SetVar(k, v)
 	}

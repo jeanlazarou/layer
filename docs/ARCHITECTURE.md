@@ -29,7 +29,9 @@ result value + log lines, or a located error
 `pkg/runner` wraps the whole pipeline (`Run`, `Describe`) and converts any failure into located `Issue`s
 (`lexer | parser | check | runtime | internal`). It recovers from interpreter panics, which matters under
 WebAssembly where a panic would end the Go runtime for every later call. The CLI, the WASM bridge and the
-tests all go through it.
+tests all go through it. `Options.Preview` runs a program the user hasn't chosen (the editor compares blend
+modes with it) without lasting effects: the data layer's key-value store is put back afterwards and its
+built-ins that change files fail.
 
 ## Packages
 

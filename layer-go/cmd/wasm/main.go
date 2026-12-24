@@ -10,7 +10,8 @@
 //
 // appStateJSON drives an app (a program whose main expression is app(...)):
 // {"model": <model from a previous result>, "messages": [<message>, ...]}.
-// Without it, an app starts from its init.
+// Without it, an app starts from its init. {"preview": true} runs the
+// program without lasting effects (runner.Options.Preview), for any program.
 package main
 
 import (
@@ -41,6 +42,7 @@ func errorJSON(msg string) string {
 type appState struct {
 	Model    json.RawMessage   `json:"model"`
 	Messages []json.RawMessage `json:"messages"`
+	Preview  bool              `json:"preview"`
 }
 
 func executeLayer(this js.Value, args []js.Value) interface{} {
@@ -59,6 +61,7 @@ func executeLayer(this js.Value, args []js.Value) interface{} {
 		for _, msg := range state.Messages {
 			opts.Messages = append(opts.Messages, string(msg))
 		}
+		opts.Preview = state.Preview
 	}
 	return toJSON(runner.Run(args[0].String(), opts))
 }

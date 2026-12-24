@@ -304,3 +304,42 @@ func TestDescribeUsePositions(t *testing.T) {
 		}
 	}
 }
+
+// A preview run sees its own data.set but leaves the store as it was, and
+// the built-ins that change files fail instead of writing.
+func TestPreviewLeavesNoTrace(t *testing.T) {
+	interpreter.ResetStorage()
+	defer interpreter.ResetStorage()
+	get := `@layers [core, data]
+data.unwrap(data.get("k"), "unset")`
+	set := func(v string) string {
+		return `@layers [core, data]
+let _ = data.set("k", "` + v + `") in data.unwrap(data.get("k"), "unset")`
+	}
+
+	if res := Run(set("real"), Options{}); res.Display != "real" {
+		t.Fatalf("set: %+v", res)
+	}
+	if res := Run(set("preview"), Options{Preview: true}); res.Display != "preview" {
+		t.Fatalf("preview should see its own write: %+v", res)
+	}
+	if res := Run(get, Options{}); res.Display != "real" {
+		t.Fatalf("after a preview, got %s, want the value from before it", res.Display)
+	}
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "out.json")
+	res := Run(`@layers [core, data]
+data.write_json("`+file+`", {a: 1})`, Options{Preview: true})
+	if res.Success || len(res.Errors) == 0 || !strings.Contains(res.Errors[0].Message, "write_json is not run in a preview") {
+		t.Fatalf("write_json in a preview: %+v", res)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("a preview wrote %s", file)
+	}
+	// The same program writes normally outside previews.
+	if res := Run(`@layers [core, data]
+data.write_json("`+file+`", {a: 1})`, Options{}); !res.Success {
+		t.Fatalf("write_json: %+v", res)
+	}
+}

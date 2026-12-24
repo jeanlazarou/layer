@@ -139,6 +139,11 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   count code points, not UTF-16 units — after checking the text there; App refuses them when the
   description is older than the program (`describedSource`). They re-run like structural changes and keep
   one undo snapshot. Tests find cords by `data-cord` and click points from `getPointAtLength`.
+- Blend dial (`components/BlendDial.tsx`, graph column headers): turning previews the rewiring (`blendPreview`)
+  and shows each mode's result from preview runs — `executeLayer(source, {preview: true})` /
+  `runner.Options.Preview`: the data layer's in-memory store is restored (`interpreter.KeepStore`) and its
+  file-changing built-ins fail. Use preview runs for any program the user hasn't chosen. Comparing stops
+  after a run slower than 150 ms. Don't hide a focused control with `visibility: hidden`: it loses focus.
 - Apps: `App.tsx` keeps an `AppSession` (every step: message, model, view) for the inspector and time travel;
   each message is `executeLayer(source, {model, messages: [msg]})` — never splice user text into source.
   App operations go through a queue so rapid events apply in order. Run/structural changes re-render with the

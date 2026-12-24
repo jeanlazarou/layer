@@ -46,6 +46,11 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
   to focus on it: what it uses, what uses it, or both, up to a **depth** you change by dragging the number
   sideways, dimmed or **isolated**. Hovering previews a focus or a layer; hovering a function's blend
   mode (the chip above its column) previews the rewiring before you pick it. Double-click opens the code.
+  Functions defined in several layers also get a **blend dial** beside the chip: press it and move around
+  it to turn it, and the graph previews each mode while the dial shows what the program returns with it
+  (`✕` and the error when it fails); release to apply, Esc to cancel. Arrow keys turn it too, and
+  double-click goes back to the stack's mode. The chip's menu shows the same results. To compare modes
+  the program runs without lasting effects: the data layer's store is put back and file writes fail.
   The graph also edits the composition. Drag a cord onto another definition of the same name to **re-patch**
   it (`factorial` becomes `core.factorial`), or onto "through the stack" above its column to go back to
   `factorial`; click a cord for the same choices. Every use in the caller is rewritten and the program
@@ -95,6 +100,7 @@ frontend/src/
     UIPreview.tsx             renders ui-layer XML as live components; buttons/inputs send messages
     ResolutionPanel.tsx       "who answers each call?"
     ProgramGraph.tsx          the program graph (patch bay)
+    BlendDial.tsx             rotary dial for a function's blend mode, with each mode's result
     ScrubNumber.tsx           a number changed by dragging sideways (graph depth)
     HelpDialog.tsx
   wasm/

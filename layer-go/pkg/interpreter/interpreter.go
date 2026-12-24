@@ -156,6 +156,11 @@ type Interpreter struct {
 	// only collect lines (see Logs).
 	LogSink func(line string)
 	logs    []string
+
+	// Preview marks a run made to show what a change would do (the editor's
+	// blend-mode dial): the data layer's built-ins that change stored files
+	// fail instead. Set it before Load. See also KeepStore.
+	Preview bool
 }
 
 // emit records a log line and forwards it to LogSink.
@@ -296,6 +301,9 @@ func (i *Interpreter) EnableLayer(layerName string) error {
 			i.layerContext.MarkPureException("data", name)
 		}
 		SetupDataLayer(i.layerContext)
+		if i.Preview {
+			i.refuseStorageWrites()
+		}
 	}
 
 	return nil

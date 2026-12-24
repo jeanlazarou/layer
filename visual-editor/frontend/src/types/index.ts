@@ -63,6 +63,12 @@ export interface LocatedIssue extends Issue {
   targetColumn: number
 }
 
+/** What a preview run returned, in short: the value, or the error. */
+export interface PreviewOutcome {
+  text: string
+  error?: boolean
+}
+
 export interface RunResult {
   success: boolean
   /** The value shown to the user; for 'ui' and 'app', the view as XML. */

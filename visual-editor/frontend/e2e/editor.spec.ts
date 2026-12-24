@@ -316,6 +316,48 @@ test('the program graph previews and changes how a function blends', async ({ pa
   await expect(page.getByLabel('blend mode for total')).toHaveValue('override')
 })
 
+test('turning the blend dial compares the modes and applies one on release', async ({ page }) => {
+  await openEditor(page)
+  await openExample(page, /Per-function blend modes/)
+  await run(page)
+  await expect(output(page)).toContainText('⇒ [37.5, "cached", "computed:other"]')
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  const dial = page.getByRole('slider', { name: 'blend mode dial of total' })
+  const chip = page.getByRole('button', { name: 'blend mode of total' })
+  await expect(dial).toHaveAttribute('aria-valuetext', 'chain')
+
+  // Press and move toward fallback (lower right): the dial shows what each mode returns.
+  const c = await center(dial)
+  await page.mouse.move(c.x, c.y)
+  await page.mouse.down()
+  await page.mouse.move(c.x + 40, c.y + 40, { steps: 6 })
+  const mode = (name: string) => page.locator(`[data-mode="${name}"]`)
+  await expect(mode('chain')).toContainText('⇒ [37.5, "cached", "computed:other"]')
+  await expect(mode('fallback')).toContainText('⇒ [30, "cached", "computed:other"]')
+  await expect(mode('override')).toContainText('✕ operator * needs two numbers')
+  await expect(page.getByText('previewing blend mode: release to apply')).toBeVisible()
+  await page.mouse.up()
+  await expect(dial).toHaveAttribute('aria-valuetext', 'fallback')
+  await expect(chip).toHaveText('total: fallback ▾')
+  await expect(output(page)).toContainText('⇒ [30, "cached", "computed:other"]')
+
+  // Esc during a turn changes nothing.
+  await page.mouse.move(c.x, c.y)
+  await page.mouse.down()
+  await page.mouse.move(c.x - 40, c.y + 40, { steps: 6 })
+  await expect(mode('override')).toHaveCSS('border-color', 'rgb(0, 216, 255)')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(dial).toHaveAttribute('aria-valuetext', 'fallback')
+
+  // Arrow keys turn it a detent at a time; double-click goes back to the stack's mode.
+  await page.keyboard.press('ArrowLeft')
+  await expect(chip).toHaveText('total: collect ▾')
+  await dial.dblclick()
+  await expect(dial).toHaveAttribute('aria-valuetext', 'override')
+  await expect(page.getByLabel('blend mode for total')).toHaveValue('')
+})
+
 /** Screen point on a patch cord of the program graph, `at` along its length (cords are curves). */
 function cordPoint(page: Page, id: string, at = 0.5) {
   return page.locator(`[data-cord="${id}"]`).evaluate((path: SVGPathElement, at) => {
