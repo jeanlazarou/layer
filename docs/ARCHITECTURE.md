@@ -126,8 +126,9 @@ Access API) via `visual-editor/frontend/src/wasm/browserFileSystem.ts`.
 
 React + MUI + Monaco (`visual-editor/frontend`). Editor state (layers top-first, main expression, blend mode)
 is assembled into a program by `src/program.ts`, which also maps interpreter positions back to a layer and
-line. `describeLayer` runs on every edit (debounced) for live diagnostics and the "who answers each call?"
-panel; `executeLayer` runs programs and UI button handlers (input values passed as JSON variables). See
+line. `describeLayer` runs on every edit (debounced) for live diagnostics, the "who answers each call?"
+panel and the program graph (its `definitions`/`main` call graph lists every reference with the layers that
+answer it, computed by the checker's walker with the interpreter's resolution rules); `executeLayer` runs programs and UI button handlers (input values passed as JSON variables). See
 [visual-editor/README.md](../visual-editor/README.md).
 
 ## Not implemented

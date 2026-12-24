@@ -195,6 +195,68 @@ test('functions can choose their own blend mode in the resolution panel', async 
   expect(saved).toContain('@layers [core, data, tax, cache] blend: {fetch: override, total: chain}')
 })
 
+test('the program graph shows the whole program and focuses on part of it', async ({ page }) => {
+  await openEditor(page)
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  const node = (name: string) => page.getByRole('button', { name, exact: true })
+  for (const name of ['main', 'debug.factorial', 'core.factorial', 'ui.page', 'core.init', 'core.update']) {
+    await expect(node(name)).toBeVisible()
+  }
+
+  // Built-ins only on request.
+  await expect(node('debug.log')).toHaveCount(0)
+  await page.getByRole('button', { name: 'built-ins' }).click()
+  await expect(node('debug.log')).toBeVisible()
+
+  // Focus on core.factorial and hide the rest: one step away is only
+  // debug.factorial (it calls core.factorial, and open recursion calls it back).
+  await node('core.factorial').click()
+  await page.getByRole('button', { name: 'isolate' }).click()
+  await expect(node('debug.factorial')).toBeVisible()
+  await expect(node('ui.page')).toHaveCount(0)
+  await expect(node('core.update')).toHaveCount(0)
+
+  // Scrub the depth: two steps reach everything that uses factorial().
+  const depth = page.getByRole('spinbutton', { name: 'depth' })
+  await depth.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(depth).toHaveAttribute('aria-valuenow', '2')
+  await expect(node('ui.page')).toBeVisible()
+  await expect(node('main')).toBeVisible()
+  await expect(node('core.update')).toHaveCount(0)
+
+  // Open the code of the focused definition.
+  await page.getByRole('button', { name: 'open code' }).click()
+  await expect(page.getByRole('button', { name: 'Program graph' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.monaco-editor')).toContainText('Pure functions')
+
+  // The graph kept its focus.
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  await expect(page.getByRole('button', { name: 'open code' })).toBeVisible()
+  await node('core.factorial').focus()
+  await page.keyboard.press('Escape')
+  await expect(node('core.update')).toBeVisible()
+})
+
+test('the program graph previews and changes how a function blends', async ({ page }) => {
+  await openEditor(page)
+  await openExample(page, /Per-function blend modes/)
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  for (const name of ['tax.total', 'core.total', 'cache.fetch', 'core.fetch']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
+  }
+  const totalMode = page.getByRole('button', { name: 'blend mode of total' })
+  await expect(totalMode).toHaveText('total: chain ▾')
+
+  await totalMode.click()
+  await page.getByRole('menuitem', { name: /^Override/ }).hover()
+  await expect(page.getByText('previewing blend mode')).toBeVisible()
+  await page.getByRole('menuitem', { name: /^Override/ }).click()
+  await expect(page.getByText('previewing blend mode')).toHaveCount(0)
+  await expect(totalMode).toHaveText('total: override ▾')
+  await expect(page.getByLabel('blend mode for total')).toHaveValue('override')
+})
+
 test('the calculator app computes from key messages', async ({ page }) => {
   await openEditor(page)
   await openExample(page, /Interactive Calculator/)
