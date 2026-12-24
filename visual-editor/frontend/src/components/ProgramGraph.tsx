@@ -57,8 +57,10 @@ interface ProgramGraphProps {
   /** false while the code editor is shown: the graph keeps its state but renders nothing. */
   active: boolean
   description: Description | null
-  /** The description shows a previewed blend mode, not the current program. */
+  /** The description shows a preview (a blend mode, a layer toggled), not the current program. */
   previewing: boolean
+  /** What is previewed when it is a layer toggled from the layer stack: "without debug". */
+  previewLabel: string | null
   layers: Layer[]
   blend: BlendSettings
   /** Open the code at a position of the assembled program. */
@@ -264,6 +266,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({
   active,
   description,
   previewing,
+  previewLabel,
   layers,
   blend,
   onOpen,
@@ -681,7 +684,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({
         <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1 }}>
           {previewing && (
             <Typography sx={{ fontSize: '0.7rem', color: '#00d8ff', fontFamily: mono }}>
-              ● previewing blend mode: {dialTurning ? 'release to apply · Esc cancels' : 'click to apply'}
+              ● previewing {previewLabel ? `${previewLabel} · click the eye to apply` : `blend mode: ${dialTurning ? 'release to apply · Esc cancels' : 'click to apply'}`}
             </Typography>
           )}
           {notice && (

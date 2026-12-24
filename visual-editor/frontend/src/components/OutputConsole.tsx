@@ -31,6 +31,12 @@ interface OutputConsoleProps {
   onRestart: () => void
   /** An xy_pad of the app is dragged. */
   onPadDrag: (drag: PadDrag) => void
+  /**
+   * The output shown is a preview (hovering a layer's eye): "without debug".
+   * Its app view doesn't take clicks; `note` replaces the output when it
+   * wasn't run.
+   */
+  preview?: { label: string; note?: string } | null
   onMaximize?: () => void
 }
 
@@ -148,7 +154,7 @@ function AppInspector({ app, onTimeTravel, onRestart }: { app: AppSession; onTim
   )
 }
 
-const OutputConsole: React.FC<OutputConsoleProps> = ({ output, app, describeLocation, onIssueClick, onMessage, onTimeTravel, onRestart, onPadDrag, onMaximize }) => {
+const OutputConsole: React.FC<OutputConsoleProps> = ({ output, app, describeLocation, onIssueClick, onMessage, onTimeTravel, onRestart, onPadDrag, preview, onMaximize }) => {
   const appView = app ? app.steps[app.index].view : null
   const staticUI = !app && output.status === 'done' && output.success && output.kind === 'ui'
   const visual = appView !== null || staticUI
@@ -190,6 +196,13 @@ const OutputConsole: React.FC<OutputConsoleProps> = ({ output, app, describeLoca
         )}
       </Box>
 
+      {preview && (
+        <Box role="status" sx={{ px: 1.5, py: 0.4, bgcolor: '#0b2a33', borderBottom: '1px solid #00d8ff55', fontFamily: mono, fontSize: 12, color: '#00d8ff' }}>
+          ● preview {preview.label}
+          <span style={{ color: '#7dd3e8' }}> · {preview.note ?? 'click the eye to apply'}</span>
+        </Box>
+      )}
+
       {visual && view === 'preview' ? (
         <Box sx={{ flex: 1, display: 'flex', minHeight: 0 }}>
           <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
@@ -199,7 +212,7 @@ const OutputConsole: React.FC<OutputConsoleProps> = ({ output, app, describeLoca
               </Box>
             )}
             <Box sx={{ flex: 1, overflow: 'auto', bgcolor: '#f5f5f5' }}>
-              <UIPreview xmlContent={xml} onMessage={app ? onMessage : undefined} onPadDrag={app ? onPadDrag : undefined} />
+              <UIPreview xmlContent={xml} onMessage={app && !preview ? onMessage : undefined} onPadDrag={app && !preview ? onPadDrag : undefined} />
             </Box>
             <Logs lines={output.logs} maxHeight={110} />
           </Box>

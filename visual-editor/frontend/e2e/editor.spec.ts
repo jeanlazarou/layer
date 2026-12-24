@@ -70,6 +70,38 @@ test('hiding a layer re-runs the program without it', async ({ page }) => {
   await expect(output(page)).toContainText('[INFO] factorial(5)')
 })
 
+test('hovering a layer eye previews the output and the graph before the click', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }) // nodes move at once when the layout changes
+  await openEditor(page)
+  await run(page)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+
+  const eye = layerCard(page, 'debug').locator('button[title="Disable layer"]')
+  await eye.hover()
+  await expect(page.getByText('● preview without debug')).toBeVisible()
+  await expect(output(page)).not.toContainText('[INFO] factorial(5)')
+  await expect(output(page)).toContainText('⇒ 120')
+  await expect(layerCard(page, 'debug')).toContainText('→ hidden (preview)')
+  await page.getByText('Layer Stack').hover() // away from the eye: the real output is back
+  await expect(page.getByText('● preview without debug')).toHaveCount(0)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+
+  // The graph previews it too; clicking applies it and ends the preview.
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  await expect(page.getByRole('button', { name: 'debug.factorial', exact: true })).toBeVisible()
+  await eye.hover()
+  await expect(page.getByText('● previewing without debug · click the eye to apply')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'debug.factorial', exact: true })).toHaveCount(0)
+  await eye.click()
+  await expect(layerCard(page, 'debug').locator('button[title="Enable layer"]')).toBeVisible()
+  await expect(page.getByText(/● preview/)).toHaveCount(0) // still hovered: no preview of toggling back
+  await expect(output(page)).not.toContainText('[INFO] factorial(5)')
+
+  // Focusing an eye previews too: data is hidden, so "with data".
+  await layerCard(page, 'data').locator('button[title="Enable layer"]').focus()
+  await expect(page.getByText('● preview with data')).toBeVisible()
+})
+
 test('the resolution panel shows which layer answers each call', async ({ page }) => {
   await openEditor(page)
   const panel = page.getByText('Who answers each call?').locator('..')

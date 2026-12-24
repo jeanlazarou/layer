@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import {
   Box,
   Card,
@@ -171,6 +171,10 @@ interface LayerCardProps {
   layerBelowName?: string
   onSelect: () => void
   onToggle: (layerId: string) => void
+  /** Hovering (or focusing) the eye previews the toggle; null stops. */
+  onTogglePreview: (layerId: string | null) => void
+  /** The program is being previewed with this layer toggled. */
+  previewing: boolean
   onLockToggle: (layerId: string) => void
   onPurityToggle: (layerId: string) => void
   onDelete: (layerId: string) => void
@@ -186,12 +190,16 @@ const LayerCard: React.FC<LayerCardProps> = ({
   layerBelowName,
   onSelect,
   onToggle,
+  onTogglePreview,
+  previewing,
   onLockToggle,
   onPurityToggle,
   onDelete,
   isDragging = false,
   dragHandleProps
 }) => {
+  // After a click the pointer is still on the eye: don't preview toggling back.
+  const clicked = useRef(false)
   return (
     <Card
       elevation={isDragging ? 12 : isSelected ? 4 : 1}
@@ -280,8 +288,18 @@ const LayerCard: React.FC<LayerCardProps> = ({
             size="small"
             onClick={(e) => {
               e.stopPropagation()
-              if (!layer.locked) onToggle(layer.id)
+              if (layer.locked) return
+              clicked.current = true
+              onTogglePreview(null)
+              onToggle(layer.id)
             }}
+            onMouseEnter={() => !layer.locked && onTogglePreview(layer.id)}
+            onMouseLeave={() => {
+              clicked.current = false
+              onTogglePreview(null)
+            }}
+            onFocus={() => !layer.locked && !clicked.current && onTogglePreview(layer.id)}
+            onBlur={() => onTogglePreview(null)}
             disabled={layer.locked}
             title={layer.locked ? 'Locked layers cannot be toggled' : layer.enabled ? 'Disable layer' : 'Enable layer'}
             sx={{ p: 0.5 }}
@@ -298,6 +316,11 @@ const LayerCard: React.FC<LayerCardProps> = ({
           <PurityBadge layer={layer} onToggle={() => onPurityToggle(layer.id)} />
           <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem', flexGrow: 1 }}>
             {layer.enabled ? 'Active' : 'Hidden'}
+            {previewing && (
+              <Box component="span" sx={{ color: 'info.main', ml: 0.5 }}>
+                → {layer.enabled ? 'hidden' : 'active'} (preview)
+              </Box>
+            )}
             {layer.locked && ' • Locked'}
           </Typography>
           {errorCount > 0 && (
@@ -347,6 +370,10 @@ interface LayerStackProps {
   errorCounts: Record<string, number>
   onLayerSelect: (layerId: LayerId) => void
   onLayerToggle: (layerId: string) => void
+  /** Hovering a layer's eye previews the toggle (null: stop). */
+  onTogglePreview: (layerId: string | null) => void
+  /** The layer whose toggle is being previewed. */
+  previewLayerId: string | null
   onLockToggle: (layerId: string) => void
   onPurityToggle: (layerId: string) => void
   onDeleteLayer: (layerId: string) => void
@@ -360,6 +387,8 @@ const LayerStack: React.FC<LayerStackProps> = ({
   errorCounts,
   onLayerSelect,
   onLayerToggle,
+  onTogglePreview,
+  previewLayerId,
   onLockToggle,
   onPurityToggle,
   onDeleteLayer,
@@ -430,6 +459,8 @@ const LayerStack: React.FC<LayerStackProps> = ({
                         layerBelowName={selectedLayerId === layer.id ? layerBelow?.name : undefined}
                         onSelect={() => onLayerSelect(layer.id)}
                         onToggle={onLayerToggle}
+                        onTogglePreview={onTogglePreview}
+                        previewing={previewLayerId === layer.id}
                         onLockToggle={onLockToggle}
                         onPurityToggle={onPurityToggle}
                         onDelete={onDeleteLayer}

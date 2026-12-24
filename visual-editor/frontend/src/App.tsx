@@ -39,7 +39,7 @@ import { buildProgram, describeLocation, locateIssue, normalizeOrder, projectFro
 import { loadWorkspace, saveWorkspace } from './storage'
 import type { ScrubPhase } from './language/numberScrub'
 import { addDefinition, passThrough, repatchReference, wrapInLayer, type Code } from './repatch'
-import { LiveRuns } from './liveRuns'
+import { LiveRuns, SLOW_LIVE_RUN_MS } from './liveRuns'
 import type { PadDrag } from './components/XYPad'
 import { EXAMPLES } from './examples'
 import { DEFAULT_LAYERS, DEFAULT_MAIN } from './defaults'
@@ -48,6 +48,9 @@ import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep,
 const saved = loadWorkspace()
 
 const GRAPH_OUTDATED = 'The program changed since the graph was drawn: try again in a moment.'
+
+/** Hovering a layer's eye this long previews its toggle (passing over the eyes doesn't). */
+const PREVIEW_DELAY_MS = 120
 
 /** What re-runs the program by itself when it changes: the stack's structure. */
 const structureOf = (layers: Layer[], blend: BlendSettings) => JSON.stringify([layers.map(l => [l.id, l.enabled, l.impure ?? false]), blend])
@@ -121,19 +124,30 @@ function App() {
     }
   }, [program])
 
+  // Hovering a layer's eye previews the program with that layer toggled.
+  const [layerPreview, setLayerPreview] = useState<string | null>(null)
+  const previewTimer = useRef<number | undefined>(undefined)
+  const handleTogglePreview = (id: string | null) => {
+    window.clearTimeout(previewTimer.current)
+    if (id === null) setLayerPreview(null)
+    else previewTimer.current = window.setTimeout(() => setLayerPreview(id), PREVIEW_DELAY_MS)
+  }
+  const previewedLayer = layerPreview ? layers.find(l => l.id === layerPreview) : undefined
+  const previewLayers = useMemo(() => (layerPreview ? layers.map(l => (l.id === layerPreview ? { ...l, enabled: !l.enabled } : l)) : null), [layerPreview, layers])
+
   useEffect(() => {
-    if (!blendPreview) {
+    if (!blendPreview && !previewLayers) {
       setPreviewDescription(null)
       return
     }
     let cancelled = false
-    void describeProgram(buildProgram(layers, mainCode, blendPreview).source).then(res => {
+    void describeProgram(buildProgram(previewLayers ?? layers, mainCode, blendPreview ?? blend).source).then(res => {
       if (!cancelled) setPreviewDescription(res.success && res.description ? res.description : null)
     })
     return () => {
       cancelled = true
     }
-  }, [blendPreview, layers, mainCode])
+  }, [blendPreview, previewLayers, layers, mainCode, blend])
 
   // Runtime errors only stay on screen while the program is unchanged.
   const issues = useMemo(() => {
@@ -174,6 +188,16 @@ function App() {
     setOutput({ status: 'done', success: res.success, result: res.result, kind: res.kind, logs: res.logs, errors: located })
   }
 
+  // Whether the last run was slow: previews (hovering a layer's eye) then
+  // don't run the program, which runs on the main thread.
+  const lastRunSlow = useRef(false)
+  const timedRun = async (...args: Parameters<typeof runProgram>) => {
+    const started = performance.now()
+    const res = await runProgram(...args)
+    lastRunSlow.current = performance.now() - started > SLOW_LIVE_RUN_MS
+    return res
+  }
+
   // Run the latest program now (callers queue it with enqueue).
   const runNow = async (fresh: boolean) => {
     hasRun.current = true
@@ -181,7 +205,7 @@ function App() {
     const session = sessionRef.current
     const current = !fresh && session ? session.steps[session.index] : undefined
     setOutput(prev => ({ ...prev, status: 'running', notice: undefined }))
-    const res = await runProgram(prog.source, current ? { model: current.model } : undefined)
+    const res = await timedRun(prog.source, current ? { model: current.model } : undefined)
     if (res.success && res.kind === 'app') {
       const step: AppStep = { msg: current?.msg, model: res.model, modelText: res.modelText ?? '', view: res.result }
       if (session && current) {
@@ -210,7 +234,7 @@ function App() {
     if (!session) return
     const prog = programRef.current
     const current = session.steps[session.index]
-    const res = await runProgram(prog.source, { model: current.model, messages: [msg] })
+    const res = await timedRun(prog.source, { model: current.model, messages: [msg] })
     const located = res.errors.map(e => locateIssue(e, prog))
     if (res.success && res.kind === 'app') {
       const step: AppStep = { msg, model: res.model, modelText: res.modelText ?? '', view: res.result, group }
@@ -234,6 +258,35 @@ function App() {
     const session = sessionRef.current
     if (session) setAppSession({ ...session, index })
   }
+
+  // The output with the previewed layer toggled: a preview run (no lasting
+  // effects), for an app its view with the current model. Only once the
+  // program has run (there is an output to compare with), and not after a
+  // slow run.
+  const [previewOutput, setPreviewOutput] = useState<{ output: OutputState; view?: string } | 'slow' | null>(null)
+  useEffect(() => {
+    setPreviewOutput(null)
+    if (!previewLayers || !hasRun.current) return
+    if (lastRunSlow.current) {
+      setPreviewOutput('slow')
+      return
+    }
+    let cancelled = false
+    const prog = buildProgram(previewLayers, mainCode, blend)
+    const session = sessionRef.current
+    const current = session?.steps[session.index]
+    void timedRun(prog.source, { ...(current ? { model: current.model } : {}), preview: true }).then(res => {
+      if (cancelled) return
+      const errors = res.errors.map(e => locateIssue(e, prog))
+      setPreviewOutput({
+        output: { status: 'done', success: res.success, result: res.result, kind: res.kind, logs: res.logs, errors },
+        view: res.success && res.kind === 'app' ? res.result : undefined,
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [previewLayers, mainCode, blend])
 
   // Scrubbing a number in the code (⌥/Alt + drag) re-runs the program as the
   // number changes (see LiveRuns: one waiting run at most, none while slow).
@@ -438,10 +491,18 @@ function App() {
   const bufferId = selectedLayer ? selectedLayer.id : 'main'
   const bufferIssues = issues.filter(i => i.target === bufferId)
 
+  // While a layer's toggle is previewed, the output shows the preview run.
+  const preview = previewedLayer && previewOutput ? previewOutput : null
+  const previewApp = (session: AppSession, view: string): AppSession => ({ ...session, steps: session.steps.map((s, i) => (i === session.index ? { ...s, view } : s)) })
+  const shownOutput = preview && preview !== 'slow' ? preview.output : output
+  const shownApp = preview && preview !== 'slow' && preview.view !== undefined && appSession ? previewApp(appSession, preview.view) : appSession
+  const previewLabel = previewedLayer ? `${previewedLayer.enabled ? 'without' : 'with'} ${previewedLayer.name}` : null
+
   const outputConsole = (maximize?: () => void) => (
     <OutputConsole
-      output={output}
-      app={appSession}
+      output={shownOutput}
+      app={shownApp}
+      preview={preview && previewLabel ? { label: previewLabel, note: preview === 'slow' ? 'not run: the last run was slow · click the eye to apply' : undefined } : null}
       describeLocation={issue => describeLocation(issue, layers)}
       onIssueClick={handleIssueClick}
       onMessage={(msg, group) => void handleMessage(msg, group)}
@@ -579,6 +640,8 @@ function App() {
             onLayerSelect={setSelectedLayerId}
             onLayerReorder={next => setLayers(normalizeOrder(next))}
             onLayerToggle={id => updateLayer(id, l => ({ enabled: !l.enabled }))}
+            onTogglePreview={handleTogglePreview}
+            previewLayerId={previewedLayer ? previewedLayer.id : null}
             onLockToggle={id => id !== 'core' && updateLayer(id, l => ({ locked: !l.locked }))}
             onPurityToggle={id => updateLayer(id, l => ({ impure: l.impure ? undefined : true }))}
             onDeleteLayer={id => {
@@ -618,6 +681,7 @@ function App() {
                   active={showGraph}
                   description={previewDescription ?? description}
                   previewing={!!previewDescription}
+                  previewLabel={previewLabel}
                   layers={layers}
                   blend={blend}
                   onOpen={openProgramPosition}

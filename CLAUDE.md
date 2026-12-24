@@ -158,6 +158,10 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   App sends only the latest waiting position (positions are absolute) and stops live runs after a slow one
   (`src/liveRuns.ts`, shared with number scrubbing). The point shows the props (the model), a ring the
   pointer. The interpreter fills in its default ranges and steps, so the XML is complete.
+- Hover preview (App's `layerPreview`, set after `PREVIEW_DELAY_MS` on a layer eye): the graph gets a
+  description of the program with that layer toggled (`previewDescription`, shared with blend previews),
+  the output a preview run (`previewOutput`); skipped after a slow run (`lastRunSlow`, set by every run).
+  The previewed app view takes no messages.
 - Layer colors: core green, ui blue, debug orange, data purple.
 - Browser tests live in `e2e/editor.spec.ts`. They drive Monaco through `window.monaco` (`setCode` helper),
   navigate to `'./'` (never `'/'`, which breaks under the Pages sub-path), and find controls by role/label —
