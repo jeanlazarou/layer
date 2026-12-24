@@ -1,20 +1,44 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { Box, ListItemText, Menu, MenuItem, Tooltip, Typography } from '@mui/material'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Box, Divider, GlobalStyles, ListItemText, ListSubheader, Menu, MenuItem, Tooltip, Typography } from '@mui/material'
 import { keyframes } from '@mui/material/styles'
-import type { BlendMode, BlendSettings, Description, Layer } from '../types'
+import type { BlendMode, BlendSettings, Description, Layer, Reference } from '../types'
 import { BLEND_MODES } from '../types'
 import { colorFor } from '../program'
-import { buildGraph, cordPath, GUTTER, layoutGraph, MAIN, MISSING, neighborhood, nodeLabel, nodeSubtitle, type Direction, type Graph, type GraphEdge, type GraphNode } from '../graph'
+import {
+  buildGraph,
+  cordPath,
+  describePatch,
+  GUTTER,
+  HEADER,
+  layoutGraph,
+  MAIN,
+  MISSING,
+  neighborhood,
+  nodeLabel,
+  nowhereToPlug,
+  nodeSubtitle,
+  patchTargets,
+  type Box as Rect,
+  type Direction,
+  type Graph,
+  type GraphEdge,
+  type GraphNode,
+  type Layout,
+  type PatchTargets,
+} from '../graph'
 import ScrubNumber from './ScrubNumber'
 
 // The whole program as a patch bay: definitions are modules, references are
 // patch cords from a caller's output port to the input port of the
 // definition that answers it. Focusing a node limits the view to its part of
-// the program; hovering previews before committing.
+// the program; hovering previews before committing. Cords can be re-plugged
+// (the code is rewritten), and empty sockets add a definition to a layer.
 
 /** Depth value meaning "follow every step". */
 const ALL_STEPS = 6
 const MIN_SCALE = 0.55
+/** Width of the label that follows a dragged cord. */
+const LABEL_W = 320
 const MAIN_COLOR = '#b0bec5'
 const MISSING_COLOR = '#ef4444'
 const mono = '"JetBrains Mono", ui-monospace, Menlo, monospace'
@@ -37,6 +61,63 @@ interface ProgramGraphProps {
   onFunctionModeChange: (name: string, mode: BlendMode | null) => void
   /** Show the program as it would be with these blend settings; null stops previewing. */
   onBlendPreview: (blend: BlendSettings | null) => void
+  /** Point every use of a reference at a layer's definition (null: through the stack). Returns an error or null. */
+  onRepatch: (ref: Reference, to: string | null, label: string) => string | null
+  /** Add `fn name(params) = lower.name(params)` to a layer. Returns an error or null. */
+  onAddPassThrough: (layer: string, name: string, params: string[], lower: string) => string | null
+  /** The last edit made from the graph, while it can be undone. */
+  lastEdit: { label: string; undo: () => void } | null
+}
+
+/** Where a dragged cord would be plugged in. */
+type Drop = { kind: 'node'; id: string; layer: string } | { kind: 'stack' }
+
+/** An empty socket: a layer that could define a name the layers below it define. */
+interface Slot {
+  row: string
+  name: string
+  params: string[]
+  /** The nearest layer below that defines the name: the pass-through calls it. */
+  lower: string
+  x: number
+  y: number
+}
+
+/** The "through the stack" pad shown above a column while a cord is dragged. */
+function stackPad(layout: Layout, name: string): Rect | null {
+  const col = layout.cols.find(c => c.name === name)
+  if (!col) return null
+  const w = Math.max(col.w, 132)
+  return { x: col.x + (col.w - w) / 2, y: 3, w, h: HEADER - 7 }
+}
+
+const inside = (b: Rect, p: { x: number; y: number }, margin: number) =>
+  p.x >= b.x - margin && p.x <= b.x + b.w + margin && p.y >= b.y - margin && p.y <= b.y + b.h + margin
+
+/**
+ * Empty cells a definition can be added to: a layer above the nearest one
+ * defining the name, for names that resolve by override (adding a
+ * pass-through then changes nothing until it is edited; in chain, collect or
+ * fallback it would join the combination).
+ */
+function emptySlots(g: Graph, d: Description, layout: Layout): Slot[] {
+  const slots: Slot[] = []
+  for (const col of layout.cols) {
+    const res = g.modes.get(col.name)
+    if (col.name === MAIN || !res || res.mode !== 'override') continue
+    for (const row of layout.rows) {
+      const at = d.layers.findIndex(l => l.name === row.id) // bottom first
+      if (at < 0 || d.layers[at].defines.includes(col.name)) continue
+      const lower = d.layers
+        .slice(0, at)
+        .reverse()
+        .find(l => l.defines.includes(col.name))
+      const def = lower && g.nodes.get(`${lower.name}.${col.name}`)
+      if (!lower || !def) continue
+      slots.push({ row: row.id, name: col.name, params: def.params, lower: lower.name, x: col.x + col.w / 2, y: row.y + row.h / 2 })
+    }
+  }
+  return slots
 }
 
 type Highlight = { nodes: Set<string>; edges: Set<string> }
@@ -155,7 +236,7 @@ function Port({ side, lit, color, connected }: { side: 'in' | 'out'; lit: boolea
   )
 }
 
-const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previewing, layers, blend, onOpen, onFunctionModeChange, onBlendPreview }) => {
+const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previewing, layers, blend, onOpen, onFunctionModeChange, onBlendPreview, onRepatch, onAddPassThrough, lastEdit }) => {
   const [hiddenRows, setHiddenRows] = useState<Set<string>>(new Set())
   const [showBuiltins, setShowBuiltins] = useState(false)
   const [showUnreached, setShowUnreached] = useState(true)
@@ -175,6 +256,19 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
     observer.current.observe(el)
   }, [])
   const [modeMenu, setModeMenu] = useState<{ name: string; anchor: HTMLElement } | null>(null)
+  // Re-patching: a cord being dragged (in canvas coordinates), or the menu of a clicked cord.
+  // x, y in canvas coordinates; cx, cy on screen (for the label).
+  const [cordDrag, setCordDrag] = useState<{ edge: GraphEdge; targets: PatchTargets; x: number; y: number; cx: number; cy: number; over: Drop | null } | null>(null)
+  const [cordMenu, setCordMenu] = useState<{ edge: GraphEdge; targets: PatchTargets; left: number; top: number } | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const canvasRef = useRef<HTMLDivElement | null>(null)
+  const endDrag = useRef<(() => void) | null>(null)
+  useEffect(() => () => endDrag.current?.(), [])
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), 6000)
+    return () => clearTimeout(t)
+  }, [notice])
 
   const graph = useMemo(() => (description ? buildGraph(description) : null), [description])
   const steps = depth >= ALL_STEPS ? Infinity : depth
@@ -256,6 +350,87 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
     setModeMenu(null)
   }
 
+  // ── Re-patching ──
+  const patch = (edge: GraphEdge, to: string | null) => setNotice(onRepatch(edge.ref, to, describePatch(graph, edge, to).label))
+  const addSlot = (slot: Slot) => setNotice(onAddPassThrough(slot.row, slot.name, slot.params, slot.lower))
+
+  // Press on a cord: a drag re-plugs its end, a click opens its menu.
+  const grabCord = (event: React.PointerEvent, edge: GraphEdge) => {
+    if (event.button !== 0 || previewing) return
+    event.preventDefault()
+    endDrag.current?.()
+    const options = patchTargets(graph, edge, layout.nodes.keys())
+    // Dropping the cord back on its own end changes nothing (pinning it is in the menu).
+    const targets = { ...options, nodes: options.nodes.filter(id => id !== edge.to) }
+    const pad = targets.stack ? stackPad(layout, edge.ref.name) : null
+    const start = { x: event.clientX, y: event.clientY }
+    let moved = false
+    const local = (e: PointerEvent) => {
+      const r = canvasRef.current!.getBoundingClientRect()
+      return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }
+    }
+    const hit = (p: { x: number; y: number }): Drop | null => {
+      for (const id of targets.nodes) if (inside(layout.nodes.get(id)!, p, 8)) return { kind: 'node', id, layer: graph.nodes.get(id)!.row }
+      return pad && inside(pad, p, 6) ? { kind: 'stack' } : null
+    }
+    const move = (e: PointerEvent) => {
+      if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return
+      if (!moved) setHover(null)
+      moved = true
+      const p = local(e)
+      setCordDrag({ edge, targets, ...p, cx: e.clientX, cy: e.clientY, over: hit(p) })
+    }
+    const up = (e: PointerEvent) => {
+      stop()
+      if (!moved) {
+        setCordMenu({ edge, targets: options, left: e.clientX, top: e.clientY })
+        return
+      }
+      const over = hit(local(e))
+      if (over) patch(edge, over.kind === 'node' ? over.layer : null)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation() // cancels the drag only, not the focus
+      stop()
+    }
+    const stop = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', stop)
+      window.removeEventListener('keydown', key, true)
+      document.body.classList.remove('graph-patching')
+      endDrag.current = null
+      setCordDrag(null)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', stop)
+    window.addEventListener('keydown', key, true)
+    document.body.classList.add('graph-patching')
+    endDrag.current = stop
+  }
+
+  const dragPatch = cordDrag?.over ? describePatch(graph, cordDrag.edge, cordDrag.over.kind === 'node' ? cordDrag.over.layer : null) : null
+  const dragBlocked = cordDrag ? nowhereToPlug(graph, cordDrag.edge, cordDrag.targets) : null
+  const liveCord = (() => {
+    if (!cordDrag) return null
+    const from = layout.nodes.get(cordDrag.edge.from)!
+    const a = { x: from.x + from.w, y: from.y + from.h / 2 }
+    let b = { x: cordDrag.x, y: cordDrag.y }
+    const over = cordDrag.over
+    if (over?.kind === 'node') {
+      const t = layout.nodes.get(over.id)!
+      b = { x: t.x, y: t.y + t.h / 2 }
+    } else if (over?.kind === 'stack') {
+      const pad = stackPad(layout, cordDrag.edge.ref.name)!
+      b = { x: pad.x + pad.w / 2, y: pad.y + pad.h }
+    }
+    const dx = Math.max(36, Math.abs(b.x - a.x) * 0.5)
+    return { d: `M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`, b, color: colorOf(graph.nodes.get(cordDrag.edge.from)!.row) }
+  })()
+  const slots = cordDrag ? [] : emptySlots(graph, description, layout)
+
   // Definitions of one name, stacked in a column, are joined by a thin
   // line: the same function through the layers.
   const stacks = layout.cols
@@ -271,8 +446,9 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
     <Box
       sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: '#0d0d10', color: '#e4e4e7', minHeight: 0 }}
       // Escape inside the mode menu (a portal, but React events still bubble here) only closes the menu.
-      onKeyDown={(e: React.KeyboardEvent) => e.key === 'Escape' && !modeMenu && setFocus(null)}
+      onKeyDown={(e: React.KeyboardEvent) => e.key === 'Escape' && !modeMenu && !cordMenu && setFocus(null)}
     >
+      <GlobalStyles styles={{ 'body.graph-patching, body.graph-patching *': { cursor: 'grabbing !important', userSelect: 'none' } }} />
       {/* Filters: which part of the program to show */}
       <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, px: 1.5, py: 0.75, bgcolor: '#121216', borderBottom: '1px solid #26262e' }}>
         <Typography sx={{ fontSize: '0.8rem', fontWeight: 600, mr: 0.5 }}>Program graph</Typography>
@@ -358,13 +534,31 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
             </Toggle>
           </>
         ) : (
-          <Typography sx={{ fontSize: '0.7rem', color: '#71717a' }}>
-            Click a function to focus on its part of the program · hover to preview · double-click to open its code
-          </Typography>
+          !lastEdit &&
+          !notice && (
+            <Typography sx={{ fontSize: '0.7rem', color: '#71717a' }}>
+              Click a function to focus on its part of the program · double-click to open its code · drag a cord onto another definition to re-patch it · ＋ adds a definition
+            </Typography>
+          )
         )}
-        {previewing && (
-          <Typography sx={{ fontSize: '0.7rem', color: '#00d8ff', ml: 'auto', fontFamily: mono }}>● previewing blend mode: click to apply</Typography>
-        )}
+        <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1 }}>
+          {previewing && <Typography sx={{ fontSize: '0.7rem', color: '#00d8ff', fontFamily: mono }}>● previewing blend mode: click to apply</Typography>}
+          {notice && (
+            <Typography role="alert" sx={{ fontSize: '0.7rem', color: '#fbbf24', fontFamily: mono }}>
+              {notice}
+            </Typography>
+          )}
+          {lastEdit && !notice && (
+            <>
+              <Typography role="status" sx={{ fontSize: '0.7rem', color: '#a1a1aa', fontFamily: mono }}>
+                ✓ {lastEdit.label}
+              </Typography>
+              <Toggle on={false} onClick={lastEdit.undo} title="Undo this change to the code">
+                undo
+              </Toggle>
+            </>
+          )}
+        </Box>
       </Box>
 
       {/* The patch bay */}
@@ -378,6 +572,8 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
           '& .cord-pulse': { strokeDasharray: '3 15', animation: `${signalFlow} 0.9s linear infinite` },
           '& .graph-move': { transition: 'left .25s ease, top .25s ease, opacity .2s ease, width .25s ease' },
           '& path.cord': { transition: 'opacity .2s ease, d .25s ease' },
+          '& .graph-slot': { opacity: highlight ? 0.35 : 1 },
+          '& .graph-slot:hover, & .graph-slot:focus-visible': { opacity: 1 },
           '@media (prefers-reduced-motion: reduce)': {
             '& .cord-pulse': { animation: 'none' },
             '& .graph-move, & path.cord': { transition: 'none' },
@@ -388,6 +584,7 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
       >
         <Box sx={{ width: layout.width * scale, height: layout.height * scale }}>
           <Box
+            ref={canvasRef}
             sx={{ position: 'relative', width: layout.width, height: layout.height, transform: scale < 1 ? `scale(${scale})` : 'none', transformOrigin: '0 0' }}
             onClick={e => e.target === e.currentTarget && setFocus(null)}
           >
@@ -412,6 +609,35 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
               .map(col => {
                 const res = graph.modes.get(col.name)
                 const own = blend.perFunction[col.name]
+                if (cordDrag?.targets.stack && cordDrag.edge.ref.name === col.name) {
+                  const pad = stackPad(layout, col.name)!
+                  const over = cordDrag.over?.kind === 'stack'
+                  return (
+                    <Box
+                      key={col.name}
+                      sx={{
+                        position: 'absolute',
+                        left: pad.x,
+                        top: pad.y,
+                        width: pad.w,
+                        height: pad.h,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: 1,
+                        border: `1px ${over ? 'solid' : 'dashed'} #00d8ff`,
+                        bgcolor: over ? '#00d8ff26' : '#00d8ff0d',
+                        color: '#00d8ff',
+                        fontFamily: mono,
+                        fontSize: '0.62rem',
+                        whiteSpace: 'nowrap',
+                        boxShadow: over ? '0 0 12px #00d8ff66' : 'none',
+                      }}
+                    >
+                      ↧ {col.name} through the stack
+                    </Box>
+                  )
+                }
                 return (
                   <Box key={col.name} className="graph-move" sx={{ position: 'absolute', left: col.x, top: 4, width: col.w, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0.5 }}>
                     {res && res.layers.length > 1 ? (
@@ -464,17 +690,27 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
                 const { d, arrow } = cordPath(from, to, layout.nodes.values())
                 const missing = graph.nodes.get(e.to)!.kind === 'missing'
                 const color = missing ? MISSING_COLOR : colorOf(graph.nodes.get(e.from)!.row)
-                const lit = !!highlight?.edges.has(e.id)
-                const dim = !!highlight && !lit
-                const opacity = dim ? 0.08 : lit ? 1 : 0.55
+                const lit = !cordDrag && !!highlight?.edges.has(e.id)
+                const dim = cordDrag ? true : !!highlight && !lit
+                const dragged = cordDrag?.edge.id === e.id
+                const opacity = dragged ? 0.2 : dim ? 0.08 : lit ? 1 : 0.55
                 const { dash, width } = cordStyle(e, missing)
+                const canMove = nowhereToPlug(graph, e, patchTargets(graph, e, layout.nodes.keys())) === null
                 return (
                   <g key={e.id}>
                     <path className="cord" d={d} fill="none" stroke={color} strokeWidth={width} strokeDasharray={dash} strokeLinecap="round" opacity={opacity} filter={lit ? 'url(#cord-glow)' : undefined} />
                     {arrow && <path className="cord" d={arrow} fill={color} opacity={opacity} />}
                     {lit && <path className="cord cord-pulse" d={d} fill="none" stroke="#ffffff" strokeOpacity={0.85} strokeWidth={1.6} strokeLinecap="round" />}
-                    <path d={d} fill="none" stroke="transparent" strokeWidth={10} style={{ pointerEvents: dim ? 'none' : 'stroke' }}>
-                      <title>{describeEdge(graph, e)}</title>
+                    <path
+                      d={d}
+                      data-cord={e.id}
+                      fill="none"
+                      stroke="transparent"
+                      strokeWidth={10}
+                      style={{ pointerEvents: dim ? 'none' : 'stroke', cursor: 'grab' }}
+                      onPointerDown={event => grabCord(event, e)}
+                    >
+                      <title>{`${describeEdge(graph, e)}\n${canMove ? 'Drag onto another definition to re-patch · click for options' : 'Click for options'}`}</title>
                     </path>
                   </g>
                 )
@@ -491,8 +727,11 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
               const outgoing = (graph.out.get(id) ?? []).filter(e => layout.nodes.has(e.to))
               const unreachedShadow = !!n.shadowedBy && incoming.length === 0
               const quiet = n.kind === 'builtin'
+              const candidate = !!cordDrag?.targets.nodes.includes(id)
+              const plugged = cordDrag?.over?.kind === 'node' && cordDrag.over.id === id
+              const faded = cordDrag ? !candidate && id !== cordDrag.edge.from : dim
               return (
-                <Tooltip key={id} title={<NodeTip g={graph} n={n} />} describeChild enterDelay={700} placement="top">
+                <Tooltip key={id} title={<NodeTip g={graph} n={n} />} describeChild disableInteractive enterDelay={700} placement="top">
                   <Box
                     component="button"
                     type="button"
@@ -523,8 +762,15 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
                       borderStyle: quiet || n.kind === 'missing' || !graph.reachable.has(id) ? 'dashed' : 'solid',
                       borderColor: focused === id || lit ? color : `${color}88`,
                       bgcolor: quiet ? '#131317' : '#18181d',
-                      boxShadow: focused === id ? `0 0 0 1px ${color}, 0 0 14px ${color}66` : '0 6px 16px -8px rgba(0,0,0,0.8)',
-                      opacity: dim ? 0.28 : unreachedShadow ? 0.5 : 1,
+                      outline: candidate ? `2px ${plugged ? 'solid' : 'dashed'} #00d8ff` : undefined,
+                      outlineOffset: 3,
+                      boxShadow: plugged
+                        ? '0 0 16px #00d8ff88'
+                        : focused === id
+                            ? `0 0 0 1px ${color}, 0 0 14px ${color}66`
+                            : '0 6px 16px -8px rgba(0,0,0,0.8)',
+                      opacity: faded ? 0.28 : unreachedShadow && !candidate ? 0.5 : 1,
+                      pointerEvents: cordDrag ? 'none' : 'auto',
                       cursor: 'pointer',
                       color: '#f4f4f5',
                       font: 'inherit',
@@ -555,6 +801,54 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
                 </Tooltip>
               )
             })}
+
+            {/* Empty sockets: add a pass-through definition to a layer */}
+            {slots.map(slot => {
+              const color = colorOf(slot.row)
+              return (
+                <Tooltip
+                  key={`${slot.row}.${slot.name}`}
+                  describeChild
+                  disableInteractive
+                  title={`Add ${slot.row}.${slot.name}, calling ${slot.lower}.${slot.name} for now: nothing changes until you edit it. Double-click the new node to open its code.`}
+                >
+                  <Box
+                    component="button"
+                    type="button"
+                    aria-label={`add ${slot.row}.${slot.name}`}
+                    className="graph-move graph-slot"
+                    onClick={() => addSlot(slot)}
+                    sx={{
+                      position: 'absolute',
+                      left: slot.x - 9,
+                      top: slot.y - 9,
+                      width: 18,
+                      height: 18,
+                      p: 0,
+                      borderRadius: '50%',
+                      border: '1px dashed #3f3f46',
+                      bgcolor: '#0d0d10',
+                      color: '#52525b',
+                      fontFamily: mono,
+                      fontSize: '12px',
+                      lineHeight: '16px',
+                      cursor: 'pointer',
+                      '&:hover, &:focus-visible': { borderColor: color, borderStyle: 'solid', color, bgcolor: '#18181d', outline: 'none', boxShadow: `0 0 8px ${color}66` },
+                    }}
+                  >
+                    +
+                  </Box>
+                </Tooltip>
+              )
+            })}
+
+            {/* The cord being re-plugged */}
+            {cordDrag && liveCord && (
+              <svg width={layout.width} height={layout.height} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} aria-hidden>
+                <path d={liveCord.d} fill="none" stroke={liveCord.color} strokeWidth={2.4} strokeLinecap="round" filter="url(#cord-glow)" />
+                <circle cx={liveCord.b.x} cy={liveCord.b.y} r={5} fill={cordDrag.over ? '#00d8ff' : liveCord.color} stroke="#0d0d10" strokeWidth={1.5} />
+              </svg>
+            )}
           </Box>
         </Box>
       </Box>
@@ -573,6 +867,48 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
           a column is one function through the layers
         </Box>
       </Box>
+
+      {/* What dropping the dragged cord would do: outside the scaled canvas, so it stays readable */}
+      {cordDrag && (
+        <Box
+          sx={{
+            position: 'fixed',
+            // Beside the pointer, on the side with room.
+            left: cordDrag.cx + 14 + LABEL_W > window.innerWidth ? cordDrag.cx - 14 - LABEL_W : cordDrag.cx + 14,
+            top: cordDrag.cy + 110 > window.innerHeight ? cordDrag.cy - 110 : cordDrag.cy + 14,
+            width: 'max-content',
+            maxWidth: LABEL_W,
+            px: 1,
+            py: 0.5,
+            borderRadius: 1,
+            bgcolor: '#18181dee',
+            border: '1px solid #3f3f46',
+            fontFamily: mono,
+            fontSize: '0.66rem',
+            color: '#e4e4e7',
+            pointerEvents: 'none',
+            zIndex: 1500,
+          }}
+        >
+          {dragBlocked ? (
+            <Box sx={{ color: '#fbbf24' }}>{dragBlocked}</Box>
+          ) : dragPatch ? (
+            <>
+              <Box sx={{ fontWeight: 600 }}>
+                {dragPatch.label}
+                {cordDrag.edge.ref.count > 1 ? ` · ${cordDrag.edge.ref.count} uses` : ''}
+              </Box>
+              <Box sx={{ color: '#a1a1aa' }}>{dragPatch.meaning}</Box>
+              {dragPatch.selfCall && <Box sx={{ color: '#fbbf24' }}>⟲ it would call itself</Box>}
+            </>
+          ) : (
+            <Box sx={{ color: '#a1a1aa' }}>
+              Drop on a highlighted definition of {cordDrag.edge.ref.name}
+              {cordDrag.targets.stack ? ', or on “through the stack” above its column' : ''} · Esc cancels
+            </Box>
+          )}
+        </Box>
+      )}
 
       <Menu anchorEl={modeMenu?.anchor} open={!!modeMenu} onClose={closeModeMenu}>
         {modeMenu && [
@@ -604,8 +940,70 @@ const ProgramGraph: React.FC<ProgramGraphProps> = ({ active, description, previe
           )),
         ]}
       </Menu>
+
+      <Menu
+        open={!!cordMenu}
+        onClose={() => setCordMenu(null)}
+        anchorReference="anchorPosition"
+        anchorPosition={cordMenu ? { top: cordMenu.top, left: cordMenu.left } : undefined}
+        MenuListProps={{ 'aria-label': 'Re-patch' }}
+      >
+        {cordMenu && cordMenuItems(cordMenu.edge, cordMenu.targets)}
+      </Menu>
     </Box>
   )
+
+  function cordMenuItems(edge: GraphEdge, targets: PatchTargets) {
+    const r = edge.ref
+    const close = () => setCordMenu(null)
+    const item = (to: string | null) => {
+      const p = describePatch(graph!, edge, to)
+      return (
+        <MenuItem
+          key={to ?? '(stack)'}
+          onClick={() => {
+            close()
+            patch(edge, to)
+          }}
+        >
+          <ListItemText
+            primary={to ? `${to}.${r.name}` : `${r.name} (through the stack)`}
+            secondary={`${p.meaning}${p.selfCall ? ' · it would call itself' : ''}`}
+            primaryTypographyProps={{ fontFamily: mono, fontSize: '0.8rem' }}
+          />
+        </MenuItem>
+      )
+    }
+    const choices = [...targets.nodes.map(id => graph!.nodes.get(id)!.row), ...(targets.stack ? [null] : [])]
+    const blocked = nowhereToPlug(graph!, edge, targets)
+    return [
+      <ListSubheader key="title" sx={{ lineHeight: '32px', fontFamily: mono, fontSize: '0.72rem' }}>
+        {nodeLabel(graph!.nodes.get(edge.from)!)} → {r.qualifier ? `${r.qualifier}.` : ''}
+        {r.name}
+        {r.call ? '()' : ''}
+        {r.count > 1 ? ` · ${r.count} uses` : ''}
+        {choices.length > 0 ? ' · re-patch to' : ''}
+      </ListSubheader>,
+      ...choices.map(item),
+      ...(blocked
+        ? [
+            <Box key="blocked" sx={{ px: 2, py: 1, maxWidth: 380, fontSize: '0.75rem', color: 'text.secondary' }}>
+              {blocked}
+            </Box>,
+          ]
+        : []),
+      <Divider key="divider" />,
+      <MenuItem
+        key="open"
+        onClick={() => {
+          close()
+          onOpen(r.line, r.column)
+        }}
+      >
+        <ListItemText primary="Open the code" secondary={`where ${nodeLabel(graph!.nodes.get(edge.from)!)} uses it${r.count > 1 ? ' first' : ''}`} />
+      </MenuItem>,
+    ]
+  }
 }
 
 export default ProgramGraph

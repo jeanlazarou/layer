@@ -1,6 +1,8 @@
 package runner
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -244,5 +246,61 @@ app({init: {}, update: update, view: page})`
 	want := "<container layout=\"vertical\">\n  <text content=\"extra\" />\n  <text content=\"main\" />\n</container>"
 	if !res.Success || res.Display != want {
 		t.Errorf("display %q errors %+v", res.Display, res.Errors)
+	}
+}
+
+// Every reported use must point at the name in the source (or at core in
+// core.f): the editor rewrites these spans when re-patching a reference.
+// Checked over all the examples, string interpolations and non-ASCII
+// lines included.
+func TestDescribeUsePositions(t *testing.T) {
+	files, err := filepath.Glob("../../../examples/*.layer")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no examples found: %v", err)
+	}
+	extra := `@layers [core, debug]
+@layer core {
+  fn f(x) = x + 1
+  fn g(x) = "f gives {f(x)} and {core.f(x)}"
+}
+@layer debug {
+  fn f(x) = core.f(core.f(x))
+}
+[f(1), g(2), map([1], f)]`
+	sources := map[string]string{"inline": extra}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources[filepath.Base(file)] = string(data)
+	}
+	for name, source := range sources {
+		res := Describe(source)
+		if !res.Success || res.Description == nil {
+			t.Fatalf("%s: %+v", name, res.Errors)
+		}
+		lines := strings.Split(source, "\n")
+		check := func(where string, refs []interpreter.Reference) {
+			for _, r := range refs {
+				want := r.Name
+				if r.Qualifier != "" {
+					want = r.Qualifier + "." + r.Name
+				}
+				if len(r.Uses) != r.Count {
+					t.Errorf("%s %s: %d uses for count %d", name, where, len(r.Uses), r.Count)
+				}
+				for _, u := range r.Uses {
+					line := []rune(lines[u.Line-1]) // columns count runes
+					if u.Column < 1 || u.Column > len(line) || !strings.HasPrefix(string(line[u.Column-1:]), want) {
+						t.Errorf("%s %s: use of %s at %d:%d points at %q", name, where, want, u.Line, u.Column, line)
+					}
+				}
+			}
+		}
+		check("main", res.Description.Main)
+		for _, d := range res.Description.Definitions {
+			check(d.Layer+"."+d.Name, d.Refs)
+		}
 	}
 }

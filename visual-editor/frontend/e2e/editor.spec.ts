@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 // Each test starts from a fresh browser context, so the editor shows the
 // default project (debug wrapping core.factorial) and localStorage is empty.
@@ -314,6 +314,103 @@ test('the program graph previews and changes how a function blends', async ({ pa
   await expect(page.getByText('previewing blend mode')).toHaveCount(0)
   await expect(totalMode).toHaveText('total: override ▾')
   await expect(page.getByLabel('blend mode for total')).toHaveValue('override')
+})
+
+/** Screen point on a patch cord of the program graph, `at` along its length (cords are curves). */
+function cordPoint(page: Page, id: string, at = 0.5) {
+  return page.locator(`[data-cord="${id}"]`).evaluate((path: SVGPathElement, at) => {
+    const p = path.getPointAtLength(path.getTotalLength() * at)
+    const m = path.getScreenCTM()!
+    return { x: p.x * m.a + m.e, y: p.y * m.d + m.f }
+  }, at)
+}
+
+async function center(locator: Locator) {
+  const box = (await locator.boundingBox())!
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+
+test('dragging a patch cord re-plugs the call in the code, and undo puts it back', async ({ page }) => {
+  await openEditor(page)
+  await run(page)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  await page.getByText('Main Expression').click() // the (hidden) editor shows main
+
+  // main calls factorial, which debug answers: plug the cord into core's definition.
+  const start = await cordPoint(page, 'main->debug.factorial', 0.4)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  const target = await center(page.getByRole('button', { name: 'core.factorial', exact: true }))
+  await page.mouse.move(target.x, target.y, { steps: 8 })
+  await expect(page.getByText("core's definition, whatever the layers above define")).toBeVisible()
+  await page.mouse.up()
+
+  await expect(page.getByText('✓ main: factorial → core.factorial')).toBeVisible()
+  await expect.poll(() => editorCode(page)).toMatch(/\ncore\.factorial\(5\)$/)
+  // It re-ran: debug only sees the recursive calls now.
+  await expect(output(page)).not.toContainText('[INFO] factorial(5)')
+  await expect(output(page)).toContainText('[INFO] factorial(4)')
+  await expect(output(page)).toContainText('⇒ 120')
+
+  await page.getByRole('button', { name: 'undo', exact: true }).click()
+  await expect.poll(() => editorCode(page)).toMatch(/\nfactorial\(5\)$/)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+  await expect(page.getByRole('button', { name: 'undo', exact: true })).toHaveCount(0)
+})
+
+test('a patch cord with nowhere to go says how to give it somewhere', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }) // nodes move at once when the layout changes
+  await openEditor(page)
+  await openExample(page, /^Factorial with pattern matching/)
+  await page.getByRole('button', { name: 'Program graph' }).click()
+
+  // Only core defines factorial, and no layer above it is active.
+  const start = await cordPoint(page, 'main->core.factorial')
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(start.x + 40, start.y + 60, { steps: 5 })
+  await expect(page.getByText(/^Only core defines factorial: .* Enable a layer above core/)).toBeVisible()
+  await page.mouse.up()
+  await expect(page.getByText(/^✓/)).toHaveCount(0)
+
+  // Enable debug and use its socket: now the cord has two definitions to choose from.
+  await layerCard(page, 'debug').locator('button[title="Enable layer"]').click()
+  await page.getByRole('button', { name: 'add debug.factorial' }).click()
+  await expect(page.getByText('✓ added debug.factorial')).toBeVisible()
+  const from = await cordPoint(page, 'main->debug.factorial', 0.4)
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  const target = await center(page.getByRole('button', { name: 'core.factorial', exact: true }))
+  await page.mouse.move(target.x, target.y, { steps: 8 })
+  await page.mouse.up()
+  await expect(page.getByText('✓ main: factorial → core.factorial')).toBeVisible()
+})
+
+test('clicking a patch cord offers where to plug it, and an empty socket adds a definition', async ({ page }) => {
+  await openEditor(page)
+  await run(page)
+  await page.getByRole('button', { name: 'Program graph' }).click()
+
+  // core.factorial recurses through the stack, so debug logs every step: keep the recursion in core.
+  const cord = await cordPoint(page, 'core.factorial->debug.factorial')
+  await page.mouse.click(cord.x, cord.y)
+  const menu = page.getByRole('menu', { name: 'Re-patch' })
+  await expect(menu).toContainText('core.factorial → factorial() · re-patch to')
+  await menu.getByRole('menuitem', { name: /^core\.factorial .*it would call itself/ }).click()
+  await expect(page.getByText('✓ core.factorial: factorial → core.factorial')).toBeVisible()
+  await expect(output(page)).not.toContainText('[INFO] factorial(4)')
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+  await expect(output(page)).toContainText('⇒ 120')
+  await layerCard(page, 'core').click()
+  await expect.poll(() => editorCode(page)).toContain('n * core.factorial(n - 1)')
+
+  // debug doesn't define page(): its socket in the page column adds a pass-through to ui's.
+  await page.getByRole('button', { name: 'add debug.page' }).click()
+  await expect(page.getByRole('button', { name: 'debug.page', exact: true })).toBeVisible()
+  await expect(page.getByText('✓ added debug.page')).toBeVisible()
+  await layerCard(page, 'debug').click()
+  await expect.poll(() => editorCode(page)).toContain('\n\nfn page(model) = ui.page(model)\n')
 })
 
 test('the calculator app computes from key messages', async ({ page }) => {

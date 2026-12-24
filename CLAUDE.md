@@ -56,8 +56,9 @@ Key interpreter files (`layer-go/pkg/interpreter/`):
 - `interpreter.go` — `Closure`, `Eval`, blend modes (`lookupWithBlend`), `Load`/`Execute`, runtime purity checks
 - `check.go` — static checks: undefined names, unknown/inactive layers, purity violations (all reported at once)
 - `values.go` — `RuntimeError` (position + Layer call trace), `CheckError`, `Show` (display format), `typeName`
-- `describe.go` — stack/resolution description and call graph (references + the layers answering each,
-  via the checker's `onRef` hook), used by the editor's "who answers each call?" panel and program graph
+- `describe.go` — stack/resolution description and call graph (references + the layers answering each +
+  every use's position, via the checker's `onRef` hook), used by the editor's "who answers each call?" panel
+  and program graph
 - `limits_js.go` / `limits_other.go` — recursion limits; under WASM, deep calls hop goroutines (see below)
 - `core_layer.go`, `debug_layer.go`, `ui_layer.go`, `data_layer_native.go` / `data_layer_wasm.go` — built-ins
 
@@ -133,7 +134,11 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   `editor.trigger(…, 'undo')`: Monaco's keybindings follow the user agent, which says Windows in Playwright.
 - Program graph (`src/graph.ts` model/layout, `components/ProgramGraph.tsx`): rows = layers, columns = function
   names. It renders nothing while hidden but keeps its state (focus, filters). Blend-mode hover previews
-  re-describe the program with the previewed `BlendSettings` (App's `blendPreview`).
+  re-describe the program with the previewed `BlendSettings` (App's `blendPreview`). Graph edits
+  (`src/repatch.ts`: re-patching, pass-through sockets) rewrite code at `Reference.uses` positions — columns
+  count code points, not UTF-16 units — after checking the text there; App refuses them when the
+  description is older than the program (`describedSource`). They re-run like structural changes and keep
+  one undo snapshot. Tests find cords by `data-cord` and click points from `getPointAtLength`.
 - Apps: `App.tsx` keeps an `AppSession` (every step: message, model, view) for the inspector and time travel;
   each message is `executeLayer(source, {model, messages: [msg]})` — never splice user text into source.
   App operations go through a queue so rapid events apply in order. Run/structural changes re-render with the

@@ -46,6 +46,13 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
   to focus on it: what it uses, what uses it, or both, up to a **depth** you change by dragging the number
   sideways, dimmed or **isolated**. Hovering previews a focus or a layer; hovering a function's blend
   mode (the chip above its column) previews the rewiring before you pick it. Double-click opens the code.
+  The graph also edits the composition. Drag a cord onto another definition of the same name to **re-patch**
+  it (`factorial` becomes `core.factorial`), or onto "through the stack" above its column to go back to
+  `factorial`; click a cord for the same choices. Every use in the caller is rewritten and the program
+  re-runs. A **+** socket in an empty cell adds a pass-through definition to that layer
+  (`fn page(model) = ui.page(model)`), ready to change: that is how a function defined in one layer only
+  gets a second definition to re-patch to (dragging its cord says so). The last change made in the graph
+  can be undone there.
 - **Examples** menu with every program from [`examples/`](../examples/), plus **Open/Save** of `.layer`
   files (Save keeps hidden layers). Your work is also kept in the browser's localStorage between visits.
 - **Interactive apps.** When the main expression returns `app({init, update, view})`, the Output panel runs
@@ -75,6 +82,7 @@ frontend/src/
   App.tsx                     state, toolbar, running, app sessions (messages, time travel, hot reload)
   program.ts                  editor state ⇄ Layer source; maps errors back to layers
   graph.ts                    program graph: nodes/cords from describeLayer, focus, layout, cord routing
+  repatch.ts                  edits from the graph: re-patch a reference, add a pass-through definition
   defaults.ts                 the project shown on first visit
   examples.ts                 bundles ../../examples/*.layer
   storage.ts                  localStorage workspace

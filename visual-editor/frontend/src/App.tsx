@@ -38,14 +38,17 @@ import { describeProgram, runProgram, splitLayerFile } from './wasm/layerWasm'
 import { buildProgram, describeLocation, locateIssue, normalizeOrder, projectFromSplit, serializeProject, type Program } from './program'
 import { loadWorkspace, saveWorkspace } from './storage'
 import type { ScrubPhase } from './language/numberScrub'
+import { addDefinition, passThrough, repatchReference, type Code } from './repatch'
 import { EXAMPLES } from './examples'
 import { DEFAULT_LAYERS, DEFAULT_MAIN } from './defaults'
-import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep, type BlendMode, type BlendSettings, type Description, type Layer, type LayerId, type LocatedIssue, type RunResult } from './types'
+import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep, type BlendMode, type BlendSettings, type Description, type Layer, type LayerId, type LocatedIssue, type Reference, type RunResult } from './types'
 
 const saved = loadWorkspace()
 
 /** While scrubbing a number, a run slower than this stops live runs until the release. */
 const SLOW_SCRUB_RUN_MS = 150
+
+const GRAPH_OUTDATED = 'The program changed since the graph was drawn: try again in a moment.'
 
 /** ", blend: chain, 2 per-function modes" for status messages. */
 function describeBlend(blend: BlendSettings): string {
@@ -66,6 +69,8 @@ function App() {
 
   const [output, setOutput] = useState<OutputState>(IDLE_OUTPUT)
   const [description, setDescription] = useState<Description | null>(null)
+  // The program source the description was made from: its positions are only valid for that source.
+  const [describedSource, setDescribedSource] = useState('')
   const [liveIssues, setLiveIssues] = useState<LocatedIssue[]>([])
   const [runIssues, setRunIssues] = useState<{ source: string; issues: LocatedIssue[] }>({ source: '', issues: [] })
 
@@ -106,6 +111,7 @@ function App() {
       if (cancelled) return
       setLiveIssues(res.errors.map(e => locateIssue(e, program)))
       setDescription(res.success && res.description ? res.description : null)
+      setDescribedSource(program.source)
     }, 350)
     return () => {
       cancelled = true
@@ -287,6 +293,38 @@ function App() {
   // Open the code at a position of the assembled program (from the graph).
   const openProgramPosition = (line: number, column: number) =>
     handleIssueClick(locateIssue({ kind: 'check', line, column, message: '' }, program))
+
+  // Edits made from the graph (re-patching a cord, adding a definition).
+  // The last one can be undone while the code is still as it left it.
+  const [graphEdit, setGraphEdit] = useState<{ label: string; before: Code; after: Code } | null>(null)
+  const [editRunTick, setEditRunTick] = useState(0)
+  useEffect(() => {
+    if (editRunTick && hasRun.current) void runRef.current()
+  }, [editRunTick])
+  const applyCode = (code: Code) => {
+    setLayers(code.layers)
+    setMainCode(code.mainCode)
+    setEditRunTick(t => t + 1) // re-run like a structural change, once the new program has rendered
+  }
+  const applyGraphEdit = (label: string, outcome: ReturnType<typeof repatchReference>): string | null => {
+    if (!outcome.ok) return outcome.error
+    setGraphEdit({ label, before: { layers, mainCode }, after: outcome.code })
+    applyCode(outcome.code)
+    return null
+  }
+  const handleRepatch = (ref: Reference, to: string | null, label: string) =>
+    describedSource !== program.source ? GRAPH_OUTDATED : applyGraphEdit(label, repatchReference(program, { layers, mainCode }, ref, to))
+  const handleAddPassThrough = (layerName: string, name: string, params: string[], lower: string) => {
+    const layer = layers.find(l => l.enabled && l.name === layerName)
+    if (!layer) return 'That layer is not active any more.'
+    return applyGraphEdit(`added ${layerName}.${name}`, addDefinition({ layers, mainCode }, layer.id, passThrough(name, params, lower)))
+  }
+  const undoable = graphEdit && graphEdit.after.layers === layers && graphEdit.after.mainCode === mainCode ? graphEdit : null
+  const undoGraphEdit = () => {
+    if (!undoable) return
+    setGraphEdit(null)
+    applyCode(undoable.before)
+  }
 
   const setFunctionMode = (name: string, mode: BlendMode | null) =>
     setBlend(prev => {
@@ -547,6 +585,9 @@ function App() {
                   onOpen={openProgramPosition}
                   onFunctionModeChange={setFunctionMode}
                   onBlendPreview={setBlendPreview}
+                  onRepatch={handleRepatch}
+                  onAddPassThrough={handleAddPassThrough}
+                  lastEdit={undoable ? { label: undoable.label, undo: undoGraphEdit } : null}
                 />
               </Box>
             </Panel>

@@ -148,13 +148,17 @@ Turns the visual editor into a powerful teaching and debugging tool.
 ## 9. Visual Editor — Direct Manipulation
 
 Controls borrowed from creative tools (patch cords, scrubbable values, dials, pads, pie menus), applied to the
-layer stack. Done: the **program graph** (layers as rows, functions as columns, references as patch cords,
-with focus/depth/isolate to limit it) and **scrubbable number literals** (⌥/Alt + drag in the code; the
-program re-runs as the number changes). Proposed:
+layer stack. Done:
 
-- **Re-patching cords.** In the program graph, drag a cord's end onto another definition of the same name
-  to rewrite the call: `f(x)` ↔ `core.f(x)`. Drop a layer onto a column to scaffold a wrapper,
-  `fn f(x) = core.f(x)`, in that layer. The graph becomes an editor of the composition, not only a view.
+- The **program graph**: layers as rows, functions as columns, references as patch cords, with
+  focus/depth/isolate to limit it. It edits the composition too: dragging a cord onto another definition
+  rewrites every use in the caller (`f` ↔ `core.f` ↔ `debug.f`), and a **+** socket in an empty cell adds a
+  pass-through, `fn f(x) = core.f(x)`, to that layer. Sockets are offered only for names that resolve by
+  override: in chain, collect or fallback a pass-through would join the combination and change the result.
+- **Scrubbable number literals**: ⌥/Alt + drag in the code; the program re-runs as the number changes.
+
+Proposed:
+
 - **Rotary dial for blend modes.** Four detents (override, chain, collect, fallback) on each function
   defined in several layers, previewing the rewiring as it turns (the graph's mode chip already previews on
   hover).
@@ -184,8 +188,9 @@ already stops live runs after a slow one; the previews would need the same guard
 8. ~~**Visual editor diff view**~~ ✅ implemented — diff pills on the selected layer card, plus the
    "who answers each call?" panel
 9. ~~**Partial application (`?` holes)**~~ ✅ implemented
-10. **Direct manipulation in the editor** — program graph ✅ (experimental), scrubbable number literals ✅;
-    re-patching, dial, XY pad, radial menu and hover previews not started
+10. **Direct manipulation in the editor** — program graph ✅ (experimental, with re-patching and
+    pass-through sockets), scrubbable number literals ✅; dial, XY pad, radial menu and hover previews not
+    started
 
 ## Open design questions
 

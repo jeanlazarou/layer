@@ -163,10 +163,81 @@ export function neighborhood(g: Graph, focus: string, depth: number, dir: Direct
   return { nodes, edges }
 }
 
+// ── Re-patching ──────────────────────────────────────────────────────────────
+
+export interface PatchTargets {
+  /** Nodes the cord can be plugged into instead: the name's definitions in other layers. */
+  nodes: string[]
+  /** It can go back to resolving through the stack (it names a layer now). */
+  stack: boolean
+}
+
+/** Where a cord can be re-plugged, among the nodes `shown`. Undefined names can't. */
+export function patchTargets(g: Graph, e: GraphEdge, shown: Iterable<string>): PatchTargets {
+  if (g.nodes.get(e.to)!.kind === 'missing' || !e.ref.uses?.length) return { nodes: [], stack: false }
+  const current = e.ref.qualifier ? `${e.ref.qualifier}.${e.ref.name}` : null
+  const nodes = [...shown].filter(id => {
+    const n = g.nodes.get(id)!
+    return id !== current && n.name === e.ref.name && (n.kind === 'def' || n.kind === 'builtin')
+  })
+  return { nodes, stack: !!e.ref.qualifier }
+}
+
+/**
+ * Why a dragged cord has nowhere to go (its own end doesn't count), and what
+ * would give it somewhere; null when it can be re-plugged.
+ */
+export function nowhereToPlug(g: Graph, e: GraphEdge, targets: PatchTargets): string | null {
+  if (targets.stack || targets.nodes.some(id => id !== e.to)) return null
+  const r = e.ref
+  if (g.nodes.get(e.to)!.kind === 'missing') return `Nothing defines ${g.nodes.get(e.to)!.name}: there is nowhere to plug this cord.`
+  if (!r.uses?.length) return 'Reload the page: the interpreter it loaded is older than the editor.'
+  const res = g.modes.get(r.name)
+  const definers = res?.layers ?? r.targets
+  if (definers.length > 1) return `The other definitions of ${r.name} are hidden in this view.`
+  const only = `Only ${definers[0]} defines ${r.name}: a cord re-plugs into another layer's definition of it.`
+  if (!res || res.mode !== 'override') return `${only} Add one to another layer.`
+  const above = g.rows.slice(1, g.rows.indexOf(definers[0])) // active layers above the definition
+  if (above.length === 0) return `${only} Enable a layer above ${definers[0]} in the layer stack, then click its + socket in this column to add one.`
+  return `${only} Click a + socket in this column to add one (it calls ${definers[0]}.${r.name} until you change it).`
+}
+
+export interface Patch {
+  /** "main: total → core.total" */
+  label: string
+  /** What the new reference reaches. */
+  meaning: string
+  /** The caller would call itself (fine for recursion, a loop otherwise). */
+  selfCall: boolean
+}
+
+/** What plugging `e` into layer `to`'s definition (null: through the stack) means. */
+export function describePatch(g: Graph, e: GraphEdge, to: string | null): Patch {
+  const caller = g.nodes.get(e.from)!
+  const r = e.ref
+  const before = r.qualifier ? `${r.qualifier}.${r.name}` : r.name
+  const after = to ? `${to}.${r.name}` : r.name
+  const res = g.modes.get(r.name)
+  let selfCall = false
+  if (caller.kind === 'def' && caller.name === r.name) {
+    // Unqualified, a layer's own name is the top definition (override) or stays in the layer (combining modes).
+    selfCall = to ? to === caller.row : !res || res.mode !== 'override' || res.layers[0] === caller.row
+  }
+  let meaning = `${to}'s definition, whatever the layers above define`
+  if (!to) {
+    if (!res || res.layers.length <= 1) meaning = 'through the stack'
+    else if (res.mode === 'override') meaning = `through the stack: the top definition, ${res.layers[0]}.${r.name}`
+    else meaning = `through the stack: ${res.mode} of ${res.layers.join(', ')}`
+  } else if (!r.qualifier && r.targets.length === 1 && r.targets[0] === to) {
+    meaning = `the same definition, pinned: layers added above won't change it`
+  }
+  return { label: `${nodeLabel(caller)}: ${before} → ${after}`, meaning, selfCall }
+}
+
 // ── Layout ───────────────────────────────────────────────────────────────────
 
 export const GUTTER = 112 // layer labels
-const HEADER = 30 // blend-mode chips above the columns
+export const HEADER = 30 // blend-mode chips above the columns
 const PAD = 20
 const COL_GAP = 60
 const NODE_H = 38

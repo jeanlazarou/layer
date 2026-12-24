@@ -108,6 +108,11 @@ export interface Reference {
   /** First use, in the assembled program. */
   line: number
   column: number
+  /**
+   * Every use, in source order: where the name starts, or the qualifier in
+   * core.f. Columns count characters (code points), not UTF-16 units.
+   */
+  uses: { line: number; column: number }[]
 }
 
 /** One function defined by an active layer, with what its body refers to. */

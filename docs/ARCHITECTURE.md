@@ -128,7 +128,9 @@ React + MUI + Monaco (`visual-editor/frontend`). Editor state (layers top-first,
 is assembled into a program by `src/program.ts`, which also maps interpreter positions back to a layer and
 line. `describeLayer` runs on every edit (debounced) for live diagnostics, the "who answers each call?"
 panel and the program graph (its `definitions`/`main` call graph lists every reference with the layers that
-answer it, computed by the checker's walker with the interpreter's resolution rules); `executeLayer` runs programs and UI button handlers (input values passed as JSON variables). See
+answer it and the position of each use, computed by the checker's walker with the interpreter's resolution
+rules; re-patching a cord in the graph rewrites the code at those positions, after checking the text there);
+`executeLayer` runs programs and UI button handlers (input values passed as JSON variables). See
 [visual-editor/README.md](../visual-editor/README.md).
 
 ## Not implemented

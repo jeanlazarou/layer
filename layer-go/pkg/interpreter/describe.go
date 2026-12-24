@@ -41,6 +41,17 @@ type Reference struct {
 	Count  int  `json:"count"`
 	Line   int  `json:"line"` // first use
 	Column int  `json:"column"`
+	// Uses are the positions of every use, in source order: where the name
+	// starts, or the qualifier for core.f. The editor rewrites them when a
+	// reference is re-patched to another layer.
+	Uses []Position `json:"uses"`
+}
+
+// Position is a line and column of the program's source (1-based; columns
+// count runes, as the lexer does).
+type Position struct {
+	Line   int `json:"line"`
+	Column int `json:"column"`
 }
 
 // Definition is one function an active layer of the program's source
@@ -158,16 +169,18 @@ func (i *Interpreter) references(node ast.Node, layer, name string) []Reference 
 	c := &checker{interp: i, seen: make(map[string]bool), layer: layer, knownLayers: map[string]bool{}}
 	c.onRef = func(n ast.Node, qualifier, ref string, call bool) {
 		key := qualifier + "." + ref
+		pos := n.Pos()
+		use := Position{Line: pos.Line, Column: pos.Column}
 		if idx, ok := index[key]; ok {
 			refs[idx].Count++
 			refs[idx].Call = refs[idx].Call || call
+			refs[idx].Uses = append(refs[idx].Uses, use)
 			return
 		}
-		pos := n.Pos()
 		index[key] = len(refs)
 		refs = append(refs, Reference{
 			Name: ref, Qualifier: qualifier, Targets: i.targets(layer, name, qualifier, ref),
-			Call: call, Count: 1, Line: pos.Line, Column: pos.Column,
+			Call: call, Count: 1, Line: pos.Line, Column: pos.Column, Uses: []Position{use},
 		})
 	}
 	// Variables seeded with SetVar are in scope everywhere, as in check.
