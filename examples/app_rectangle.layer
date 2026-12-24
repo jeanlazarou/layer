@@ -1,0 +1,45 @@
+# Rectangle — an xy_pad sets two numbers at once
+#
+# Dragging the pad sends {size: {x: width, y: height}}; update stores both and
+# recomputes the area and perimeter, as for any message. Show the square
+# layer: it keeps the sides equal, so while you drag, the pad's point (the
+# model) follows the diagonal and a ring follows your pointer.
+
+@layers [core, ui]
+
+@layer core {
+    fn measure(r) = {r | area: r.width * r.height, perimeter: 2 * (r.width + r.height)}
+
+    fn init() = measure({width: 4, height: 3, area: 0, perimeter: 0})
+
+    fn update(msg, model) =
+        match msg with
+        | {size: s} -> measure({model | width: s.x, height: s.y})
+}
+
+@layer ui {
+    fn cells(n) = if n <= 0 then "" else "■ {cells(n - 1)}"
+
+    fn rows(n, width) = if n <= 0 then [] else concat([text(cells(width))], rows(n - 1, width))
+
+    fn page(model) =
+        view({
+            title: "Rectangle",
+            children: concat([
+                xy_pad({label: "Size", x: model.width, y: model.height, x_label: "width", y_label: "height",
+                        x_range: [1, 10], y_range: [1, 10], step: 1, on_change: "size"}),
+                text("{model.width} × {model.height}: area {model.area}, perimeter {model.perimeter}")
+            ], rows(model.height, model.width))
+        })
+}
+
+@layer square {
+    fn update(msg, model) =
+        match msg with
+        | {size: s} -> core.update({size: {x: s.x, y: s.x}}, model)
+}
+
+app({init: init(), update: update, view: page})
+
+# Send: {size: {x: 6, y: 2}}
+# Model: {area: 12, height: 2, perimeter: 16, width: 6}

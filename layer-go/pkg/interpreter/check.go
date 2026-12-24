@@ -281,7 +281,7 @@ func (c *checker) undefinedMessage(name string) string {
 var builtinProviders = map[string]string{
 	"log": "debug", "trace": "debug", "inspect": "debug", "assert_equal": "debug",
 	"benchmark": "debug", "breakpoint": "debug", "get_logs": "debug", "clear_logs": "debug",
-	"view": "ui", "text": "ui", "button": "ui", "input": "ui", "container": "ui",
+	"view": "ui", "text": "ui", "button": "ui", "input": "ui", "xy_pad": "ui", "container": "ui",
 	"row": "ui", "column": "ui", "render": "ui", "app": "ui",
 	"Some": "data", "None": "data", "is_some": "data", "is_none": "data", "unwrap": "data",
 	"map_option": "data", "flatmap_option": "data", "read_file": "data", "write_file": "data",

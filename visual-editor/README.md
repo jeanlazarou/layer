@@ -73,6 +73,10 @@ When the main expression returns `app({init, update, view})`, the Output panel r
 - The inspector beside it shows the current **model** and every **message**. Click a message to go back to
   the state after it; the next message continues from there. Keystrokes in one input are merged into one
   history entry.
+- An **`xy_pad`** in the view is a point you drag over two ranges, like the pads of synthesizers: it sends
+  `{tag: {x, y}}` as it moves, so `update` runs and the view follows live. A drag, or a run of arrow-key
+  presses, is one history entry. Its point shows the model; while you drag, a ring shows the pointer, so a
+  model that doesn't follow it is visible (open the Rectangle example and show its `square` layer).
 - **Run** again (or toggle, reorder or re-blend a layer) re-renders the app with the new code and keeps its
   model — hot reload. **Restart** starts again from `init`.
 
@@ -93,6 +97,7 @@ frontend/src/
   storage.ts                  localStorage workspace
   language/layerLanguage.ts   Monaco syntax highlighting + completion for Layer
   language/numberScrub.ts     ⌥/Alt + drag on number literals (scrubbing)
+  liveRuns.ts                 re-runs while dragging (scrubbing, xy_pad): one waiting run, none after a slow one
   components/
     LayerStack.tsx            layer cards, purity badges, diff pills
     CodeEditor.tsx            Monaco wrapper with error markers
@@ -101,6 +106,7 @@ frontend/src/
     ResolutionPanel.tsx       "who answers each call?"
     ProgramGraph.tsx          the program graph (patch bay)
     BlendDial.tsx             rotary dial for a function's blend mode, with each mode's result
+    XYPad.tsx                 the ui layer's xy_pad (UIPreview renders it)
     ScrubNumber.tsx           a number changed by dragging sideways (graph depth)
     HelpDialog.tsx
   wasm/
@@ -122,7 +128,7 @@ E2E_BASE_URL=https://jeanlazarou.github.io/layer/ pnpm test:e2e   # against a de
 ```
 
 The browser tests cover running, hiding layers, live diagnostics, located runtime errors, apps (messages,
-inputs, time travel, hot reload, Restart, collected panels, persistence), examples, per-function blend
+inputs, xy_pad drags, time travel, hot reload, Restart, collected panels, persistence), examples, per-function blend
 modes, autosave across reloads, and the help dialog. CI runs them on every
 push and again against the live site after each Pages deploy.
 

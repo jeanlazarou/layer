@@ -39,14 +39,13 @@ import { buildProgram, describeLocation, locateIssue, normalizeOrder, projectFro
 import { loadWorkspace, saveWorkspace } from './storage'
 import type { ScrubPhase } from './language/numberScrub'
 import { addDefinition, passThrough, repatchReference, type Code } from './repatch'
+import { LiveRuns } from './liveRuns'
+import type { PadDrag } from './components/XYPad'
 import { EXAMPLES } from './examples'
 import { DEFAULT_LAYERS, DEFAULT_MAIN } from './defaults'
 import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep, type BlendMode, type BlendSettings, type Description, type Layer, type LayerId, type LocatedIssue, type PreviewOutcome, type Reference, type RunResult } from './types'
 
 const saved = loadWorkspace()
-
-/** While scrubbing a number, a run slower than this stops live runs until the release. */
-const SLOW_SCRUB_RUN_MS = 150
 
 const GRAPH_OUTDATED = 'The program changed since the graph was drawn: try again in a moment.'
 
@@ -201,26 +200,32 @@ function App() {
   const handleRun = () => run(false)
   const handleRestart = () => run(true)
 
-  const handleMessage = (msg: unknown, group?: string) =>
-    enqueue(async () => {
-      const session = sessionRef.current
-      if (!session) return
-      const prog = programRef.current
-      const current = session.steps[session.index]
-      const res = await runProgram(prog.source, { model: current.model, messages: [msg] })
-      const located = res.errors.map(e => locateIssue(e, prog))
-      if (res.success && res.kind === 'app') {
-        const step: AppStep = { msg, model: res.model, modelText: res.modelText ?? '', view: res.result, group }
-        const kept = session.steps.slice(0, session.index + 1)
-        // Keystrokes in one input extend the same history entry.
-        const merge = group !== undefined && current.group === group
-        const steps = merge ? [...kept.slice(0, -1), step] : [...kept, step]
-        setAppSession({ steps, index: steps.length - 1 })
-      } else {
-        setRunIssues({ source: prog.source, issues: located })
-      }
-      setOutput(prev => ({ ...prev, status: 'done', success: res.success, errors: located, logs: [...prev.logs, ...res.logs] }))
-    })
+  // Send a message to the running app. Messages of one group (keystrokes in
+  // an input, one drag on an xy_pad) share a history entry.
+  const stepApp = async (msg: unknown, group?: string) => {
+    const session = sessionRef.current
+    if (!session) return
+    const prog = programRef.current
+    const current = session.steps[session.index]
+    const res = await runProgram(prog.source, { model: current.model, messages: [msg] })
+    const located = res.errors.map(e => locateIssue(e, prog))
+    if (res.success && res.kind === 'app') {
+      const step: AppStep = { msg, model: res.model, modelText: res.modelText ?? '', view: res.result, group }
+      const kept = session.steps.slice(0, session.index + 1)
+      const merge = group !== undefined && current.group === group
+      const steps = merge ? [...kept.slice(0, -1), step] : [...kept, step]
+      setAppSession({ steps, index: steps.length - 1 })
+    } else {
+      setRunIssues({ source: prog.source, issues: located })
+    }
+    setOutput(prev => ({ ...prev, status: 'done', success: res.success, errors: located, logs: [...prev.logs, ...res.logs] }))
+  }
+  const stepAppRef = useRef(stepApp)
+  stepAppRef.current = stepApp
+  const runNowRef = useRef(runNow)
+  runNowRef.current = runNow
+
+  const handleMessage = (msg: unknown, group?: string) => enqueue(() => stepApp(msg, group))
 
   const handleTimeTravel = (index: number) => {
     const session = sessionRef.current
@@ -228,37 +233,42 @@ function App() {
   }
 
   // Scrubbing a number in the code (⌥/Alt + drag) re-runs the program as the
-  // number changes. At most one run waits in the queue (it runs the latest
-  // code, so steps made meanwhile are not lost); once a run is slow, the
-  // rest wait for the release — programs run on the main thread.
-  const scrub = useRef({ active: false, dirty: false, waiting: false, slow: false })
+  // number changes (see LiveRuns: one waiting run at most, none while slow).
+  const [scrubRuns] = useState(() => new LiveRuns(task => enqueue(task), () => runNowRef.current(false)))
   const [scrubTick, setScrubTick] = useState(0)
   const handleScrub = (phase: ScrubPhase) => {
-    const s = scrub.current
-    if (phase === 'start') {
-      s.active = true
-      s.slow = false
-      return
-    }
-    if (phase === 'step') s.dirty = true
-    else s.active = false
+    if (phase === 'start') return scrubRuns.start()
+    if (phase === 'step') scrubRuns.mark()
+    else scrubRuns.stop()
     setScrubTick(t => t + 1) // run once the edit has re-rendered (programRef is then current)
   }
-  const scrubRun = () => {
-    const s = scrub.current
-    if (!s.dirty || s.waiting || (s.active && s.slow)) return
-    s.waiting = true
-    void enqueue(async () => {
-      s.waiting = false
-      s.dirty = false
-      const started = performance.now()
-      await runNow(false)
-      if (performance.now() - started > SLOW_SCRUB_RUN_MS) s.slow = true
-    })
+  useEffect(() => scrubRuns.request(), [scrubTick, scrubRuns])
+
+  // A dragged xy_pad sends its position as it moves. Positions are absolute,
+  // so only the latest one waits to be sent: a slow program skips some, and
+  // after a slow run the rest wait for the release (LiveRuns). The last
+  // position is always sent.
+  const padMessage = useRef<{ msg: unknown; group: string } | null>(null)
+  const [padRuns] = useState(
+    () =>
+      new LiveRuns(
+        task => enqueue(task),
+        async () => {
+          const pending = padMessage.current
+          padMessage.current = null
+          if (pending) await stepAppRef.current(pending.msg, pending.group)
+        },
+      ),
+  )
+  const handlePadDrag = ({ phase, msg, group }: PadDrag) => {
+    if (phase === 'start') padRuns.start()
+    if (msg !== undefined) {
+      padMessage.current = { msg, group }
+      padRuns.mark()
+    }
+    if (phase === 'end') padRuns.stop()
+    padRuns.request()
   }
-  const scrubRunRef = useRef(scrubRun)
-  scrubRunRef.current = scrubRun
-  useEffect(() => scrubRunRef.current(), [scrubTick])
 
   // Re-run automatically when the stack's structure changes (toggle,
   // reorder, purity, blend mode) — the core interaction of the editor.
@@ -419,6 +429,7 @@ function App() {
       onMessage={(msg, group) => void handleMessage(msg, group)}
       onTimeTravel={handleTimeTravel}
       onRestart={() => void handleRestart()}
+      onPadDrag={handlePadDrag}
       onMaximize={maximize}
     />
   )

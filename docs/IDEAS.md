@@ -159,11 +159,16 @@ layer stack. Done:
 - **Rotary dial for blend modes**, in the graph's column headers: four detents (override, chain, collect,
   fallback). Turning it previews the rewiring, and the dial shows what the program returns with each mode;
   release applies. The results come from preview runs (`runner.Options.Preview`), which leave no trace.
+- **XY pad**: an `xy_pad` component in the ui layer. The view chooses to show one and dragging it sends
+  messages, `{tag: {x, y}}`, so `update` decides what changes, as for any input; the view follows live and
+  a drag is one history entry. (A pad in the editor's app inspector setting model fields directly would
+  skip `update` and leave derived fields stale.)
 
 Proposed:
 
-- **XY pad.** Two values scrubbed together with a live re-run: two `-D` condition variables (which
-  conditional layers are active), or two numeric fields of a running app's model.
+- **XY pad over condition variables.** An editor pad over two `-D` variables, showing which conditional
+  layers each point activates. The editor doesn't keep conditions yet: opening a file includes conditional
+  entries by name.
 - **Radial menu on graph nodes.** Right-click: focus, open code, wrap in a layer, hide the layer, blend mode.
 - **Hover preview in the layer stack.** Hovering a layer's eye shows the output and the graph without that
   layer before you click (re-describe and re-run with it hidden), like the live-preview swatches of an image
@@ -190,8 +195,8 @@ the same guard, or a worker. Preview runs already exist for programs the user ha
    "who answers each call?" panel
 9. ~~**Partial application (`?` holes)**~~ ✅ implemented
 10. **Direct manipulation in the editor** — program graph ✅ (experimental, with re-patching and
-    pass-through sockets), scrubbable number literals ✅, blend dial ✅; XY pad, radial menu and hover
-    previews not started
+    pass-through sockets), scrubbable number literals ✅, blend dial ✅, `xy_pad` component ✅; radial
+    menu, hover previews and a pad over condition variables not started
 
 ## Open design questions
 

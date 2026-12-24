@@ -81,7 +81,7 @@ Key interpreter files (`layer-go/pkg/interpreter/`):
   `runner.Run` drives apps statelessly: `Options.Model` (JSON) + `Messages` (JSON) / `Send` (Layer expressions)
   → `Result.Model`/`ModelText`/`Display` (view XML; a list of components becomes a column). Handlers render as
   JSON attributes (`on_click`, `on_input`). The ui constructors are pure exceptions, so pure layers can build
-  UI. `onclick`/`target` props are errors that explain the replacement.
+  UI. `xy_pad`'s `on_change` tag sends `{tag: {x, y}}`. `onclick`/`target` props are errors that explain the replacement.
 - **Purity**: `core` and custom layers are pure; `ui`/`debug`/`data` impure; `@layer<impure> name` opts in.
   Enforced statically (check.go) and at runtime.
 - **Blend modes**: `@layers [...] blend: chain` (all names) or `blend: {fetch: fallback, _: chain}` (per
@@ -130,7 +130,7 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
 - Live diagnostics call `describeLayer` (debounced) on every edit; runs call `executeLayer`.
 - Number scrubbing (`src/language/numberScrub.ts`): ⌥/Alt + drag on a number literal. Listeners go on
   `editor.getContainerDomNode()` — `getDomNode()` is replaced whenever the model (buffer) changes. App
-  re-runs live (one waiting run at most; stops after a slow run until the release). Tests drive undo with
+  re-runs live (`src/liveRuns.ts`: one waiting run at most; stops after a slow run until the release). Tests drive undo with
   `editor.trigger(…, 'undo')`: Monaco's keybindings follow the user agent, which says Windows in Playwright.
 - Program graph (`src/graph.ts` model/layout, `components/ProgramGraph.tsx`): rows = layers, columns = function
   names. It renders nothing while hidden but keeps its state (focus, filters). Blend-mode hover previews
@@ -149,6 +149,10 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   App operations go through a queue so rapid events apply in order. Run/structural changes re-render with the
   current model (hot reload); Restart starts from init. Input keystrokes are merged into one history entry
   (`AppStep.group`).
+- `xy_pad` (`components/XYPad.tsx`, rendered by UIPreview): drags send `{tag: {x, y}}` through `onPadDrag`;
+  App sends only the latest waiting position (positions are absolute) and stops live runs after a slow one
+  (`src/liveRuns.ts`, shared with number scrubbing). The point shows the props (the model), a ring the
+  pointer. The interpreter fills in its default ranges and steps, so the XML is complete.
 - Layer colors: core green, ui blue, debug orange, data purple.
 - Browser tests live in `e2e/editor.spec.ts`. They drive Monaco through `window.monaco` (`setCode` helper),
   navigate to `'./'` (never `'/'`, which breaks under the Pages sub-path), and find controls by role/label —

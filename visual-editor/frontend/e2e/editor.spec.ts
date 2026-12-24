@@ -223,6 +223,48 @@ test('toggling a layer re-renders a running app and keeps its state', async ({ p
   await expect(messages(page).locator('li')).toHaveCount(1)
 })
 
+test('an xy_pad sends both numbers in one message, one history entry per drag', async ({ page }) => {
+  await openEditor(page)
+  await openExample(page, /^Rectangle/)
+  await run(page)
+  const pad = page.getByRole('slider', { name: 'Size' })
+  await expect(pad).toHaveAttribute('aria-valuetext', 'width 4, height 3')
+
+  // Both ranges are 1..10; the pad keeps a 10 px margin so the ends can be reached.
+  const box = (await pad.boundingBox())!
+  const at = (w: number, h: number) => [box.x + 10 + ((box.width - 20) * (w - 1)) / 9, box.y + box.height - 10 - ((box.height - 20) * (h - 1)) / 9] as const
+  await page.mouse.move(...at(4, 3))
+  await page.mouse.down()
+  await page.mouse.move(...at(7, 5), { steps: 6 })
+  await expect(output(page)).toContainText('7 × 5: area 35, perimeter 24') // update ran, before the release
+  await page.mouse.move(...at(8, 2), { steps: 6 })
+  await page.mouse.up()
+  await expect(model(page)).toHaveText('{area: 16, height: 2, perimeter: 20, width: 8}')
+  await expect(messages(page).locator('li')).toHaveCount(2)
+  await expect(messages(page).locator('li').nth(1)).toHaveText('{size: {x: 8, y: 2}}')
+
+  // Arrow keys move one step; a run of presses is one entry.
+  await pad.press('ArrowUp')
+  await pad.press('ArrowUp')
+  await expect(model(page)).toHaveText('{area: 32, height: 4, perimeter: 24, width: 8}')
+  await expect(messages(page).locator('li')).toHaveCount(3)
+
+  // The square layer keeps the sides equal: the point shows the model, a ring the pointer.
+  await layerCard(page, 'square').locator('button[title="Enable layer"]').click()
+  await page.mouse.move(...at(8, 4))
+  await page.mouse.down()
+  await page.mouse.move(...at(6, 9), { steps: 6 })
+  await expect(model(page)).toHaveText('{area: 36, height: 6, perimeter: 24, width: 6}')
+  await expect(pad).toHaveAttribute('aria-valuetext', 'width 6, height 6')
+  await expect(pad.locator('[data-pointer]')).toHaveCount(1)
+  await page.mouse.up()
+  await expect(pad.locator('[data-pointer]')).toHaveCount(0)
+  await expect(messages(page).locator('li').nth(3)).toHaveText('{size: {x: 6, y: 9}}')
+
+  await messages(page).getByText('init').click()
+  await expect(pad).toHaveAttribute('aria-valuetext', 'width 4, height 3')
+})
+
 test('the fallback example loads its blend mode and impure layer, and runs', async ({ page }) => {
   await openEditor(page)
   await openExample(page, /Blend mode: fallback/)

@@ -4,6 +4,7 @@ import TerminalIcon from '@mui/icons-material/Terminal'
 import OpenInFullIcon from '@mui/icons-material/OpenInFull'
 import RestartAltIcon from '@mui/icons-material/RestartAlt'
 import UIPreview from './UIPreview'
+import type { PadDrag } from './XYPad'
 import type { AppSession, LocatedIssue } from '../types'
 
 export interface OutputState {
@@ -28,6 +29,8 @@ interface OutputConsoleProps {
   onMessage: (msg: unknown, group?: string) => void
   onTimeTravel: (index: number) => void
   onRestart: () => void
+  /** An xy_pad of the app is dragged. */
+  onPadDrag: (drag: PadDrag) => void
   onMaximize?: () => void
 }
 
@@ -145,7 +148,7 @@ function AppInspector({ app, onTimeTravel, onRestart }: { app: AppSession; onTim
   )
 }
 
-const OutputConsole: React.FC<OutputConsoleProps> = ({ output, app, describeLocation, onIssueClick, onMessage, onTimeTravel, onRestart, onMaximize }) => {
+const OutputConsole: React.FC<OutputConsoleProps> = ({ output, app, describeLocation, onIssueClick, onMessage, onTimeTravel, onRestart, onPadDrag, onMaximize }) => {
   const appView = app ? app.steps[app.index].view : null
   const staticUI = !app && output.status === 'done' && output.success && output.kind === 'ui'
   const visual = appView !== null || staticUI
@@ -196,7 +199,7 @@ const OutputConsole: React.FC<OutputConsoleProps> = ({ output, app, describeLoca
               </Box>
             )}
             <Box sx={{ flex: 1, overflow: 'auto', bgcolor: '#f5f5f5' }}>
-              <UIPreview xmlContent={xml} onMessage={app ? onMessage : undefined} />
+              <UIPreview xmlContent={xml} onMessage={app ? onMessage : undefined} onPadDrag={app ? onPadDrag : undefined} />
             </Box>
             <Logs lines={output.logs} maxHeight={110} />
           </Box>

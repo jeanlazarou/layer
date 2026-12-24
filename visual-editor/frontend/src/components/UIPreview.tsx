@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Box, Typography, Button, TextField } from '@mui/material'
+import XYPad, { type PadDrag } from './XYPad'
 
 interface UIPreviewProps {
   /** XML produced by the ui layer (an app's current view, or a static UI). */
@@ -10,6 +11,8 @@ interface UIPreviewProps {
    * static UI.
    */
   onMessage?: (msg: unknown, group?: string) => void
+  /** An xy_pad is dragged (its messages are sent as it moves). Absent for static UI. */
+  onPadDrag?: (drag: PadDrag) => void
 }
 
 interface UIComponent {
@@ -39,8 +42,8 @@ function parseXML(xml: string): UIComponent | null {
   return parseNode(doc.documentElement)
 }
 
-/** Handlers (on_click, on_input) are rendered by the interpreter as JSON. */
-function parseHandler(raw: string | undefined): { ok: true; value: unknown } | { ok: false } {
+/** Handlers (on_click, on_input, on_change) are rendered by the interpreter as JSON. */
+export function parseHandler(raw: string | undefined): { ok: true; value: unknown } | { ok: false } {
   if (raw === undefined) return { ok: false }
   try {
     return { ok: true, value: JSON.parse(raw) }
@@ -95,7 +98,7 @@ function AppInput({ props, onMessage }: { props: Record<string, string>; onMessa
   )
 }
 
-const UIPreview: React.FC<UIPreviewProps> = ({ xmlContent, onMessage }) => {
+const UIPreview: React.FC<UIPreviewProps> = ({ xmlContent, onMessage, onPadDrag }) => {
   const component = useMemo(() => parseXML(xmlContent), [xmlContent])
 
   const render = (node: UIComponent | string, key: number): React.ReactNode => {
@@ -139,6 +142,8 @@ const UIPreview: React.FC<UIPreviewProps> = ({ xmlContent, onMessage }) => {
       }
       case 'input':
         return <AppInput key={props.name ?? key} props={props} onMessage={onMessage} />
+      case 'xy_pad':
+        return <XYPad key={key} props={props} onMessage={onMessage} onDrag={onPadDrag} />
       case 'container': {
         const horizontal = props.layout === 'horizontal'
         return (

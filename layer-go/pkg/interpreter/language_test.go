@@ -668,6 +668,32 @@ func TestHandlerProps(t *testing.T) {
 	mustFail(t, "@layers [core, ui]\nbutton({on_click: \"inc\", target: \"display\"})", "target was removed")
 }
 
+func TestXYPad(t *testing.T) {
+	// The rendered props are complete: default ranges and steps are filled in,
+	// step sets both axes unless x_step / y_step say otherwise.
+	got := Show(mustExecute(t, `
+	@layers [core, ui]
+	xy_pad({x: 3, y: 0.5, x_range: [-50, 50], step: 1, y_step: 0.25, on_change: "size"})
+	`))
+	want := `<xy_pad on_change="&#34;size&#34;" x="3" x_range="[-50, 50]" x_step="1" y="0.5" y_range="[0, 1]" y_step="0.25" />`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	got = Show(mustExecute(t, "@layers [core, ui]\nxy_pad({x: 0, y: 0, x_range: [0, 1000], y_range: [1, 10]})"))
+	if !strings.Contains(got, `x_step="10"`) || !strings.Contains(got, `y_step="0.01"`) {
+		t.Errorf("default steps: %s", got)
+	}
+
+	const ui = "@layers [core, ui]\n"
+	mustFail(t, ui+`xy_pad({y: 1})`, "xy_pad: x is missing")
+	mustFail(t, ui+`xy_pad({x: "1", y: 1})`, "xy_pad: x must be a number, got string")
+	mustFail(t, ui+`xy_pad({x: 1, y: 1, x_range: [5, 5]})`, "x_range must be [low, high] with low < high, got [5, 5]")
+	mustFail(t, ui+`xy_pad({x: 1, y: 1, y_range: 10})`, "y_range must be [low, high]")
+	mustFail(t, ui+`xy_pad({x: 1, y: 1, step: 0})`, "step must be a positive number, got 0")
+	mustFail(t, ui+`xy_pad({x: 1, y: 1, on_change: {pad: 1}})`, "on_change must be a string tag — dragging sends the message {tag: {x: …, y: …}}, got record")
+	mustFail(t, ui+`xy_pad({x: 1, y: 1, range: [0, 9]})`, "xy_pad: unknown prop 'range'")
+}
+
 func TestAppValidation(t *testing.T) {
 	src := func(spec string) string {
 		return "@layers [core, ui]\n@layer core {\n fn init() = {n: 0}\n fn update(msg, m) = m\n fn page(m) = text(\"x\")\n}\napp(" + spec + ")"
