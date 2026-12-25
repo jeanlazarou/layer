@@ -25,6 +25,14 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
   always places it there. Hovering (or focusing) an eye **previews** the toggle before you click: the
   output shows a preview run without (or with) that layer, an app shows its view with the current model,
   and the program graph re-draws. After a run slower than 150 ms the output preview isn't run.
+- **Conditions.** A layer listed with a condition (`bulk if weight >= 10`) shows it on its card; click it to
+  edit it (empty removes it), or use **+ condition** on the selected card. The card says whether the
+  condition holds. The variables the conditions read — `-D` on the command line — are listed under the
+  stack, each starting at the first value a condition compares it with (`weight` at 10); set them there
+  (strings offer the values they are compared with). With two numeric variables, a **pad** over them paints
+  where each conditional layer is on: drag the point (or use the arrow keys) to set both, and the program
+  re-runs as it moves; hover to see what a point would turn on. Try *Conditional layers: shipping prices*
+  in the Examples menu.
 - **Scrub numbers.** Hold **⌥/Alt** over a number literal in the code and drag sideways to change it (Shift:
   steps of 10; decimals are kept). The program re-runs as the number changes, so the output (or a running
   app's view) follows the drag; after a run slower than 150 ms it waits for the release instead, since

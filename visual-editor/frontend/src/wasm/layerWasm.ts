@@ -1,10 +1,10 @@
 // Layer WASM module loader and typed interface.
 //
-// The Go module (layer-go/cmd/wasm) exports three functions that take source
+// The Go module (layer-go/cmd/wasm) exports four functions that take source
 // text and return JSON strings; this wrapper loads the module once and
 // parses the results.
 import './browserFileSystem'
-import type { DescribeResult, RunResult, SplitResult } from '../types'
+import type { ConditionGridResult, DescribeResult, RunResult, SplitResult, VarValue } from '../types'
 
 declare global {
   interface Window {
@@ -12,7 +12,8 @@ declare global {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     Go: any
     executeLayer?: (source: string, appStateJSON?: string) => string
-    describeLayer?: (source: string) => string
+    describeLayer?: (source: string, optionsJSON?: string) => string
+    conditionGrid?: (source: string, gridJSON: string) => string
     parseLayerFile?: (source: string) => string
   }
 }
@@ -62,7 +63,7 @@ function internalError(message: string) {
   return { success: false, errors: [{ kind: 'internal' as const, line: 0, column: 0, message }] }
 }
 
-async function call<T>(fn: 'executeLayer' | 'describeLayer' | 'parseLayerFile', ...args: string[]): Promise<T> {
+async function call<T>(fn: 'executeLayer' | 'describeLayer' | 'conditionGrid' | 'parseLayerFile', ...args: string[]): Promise<T> {
   try {
     await loadLayer()
   } catch (error) {
@@ -79,6 +80,9 @@ async function call<T>(fn: 'executeLayer' | 'describeLayer' | 'parseLayerFile', 
   }
 }
 
+/** The variables @layers conditions read (the CLI's -D); the ones not given start at their default. */
+export type Vars = Record<string, VarValue>
+
 /**
  * Run a program. For an app (main expression `app({...})`), `appState`
  * continues from a model and applies messages; without it the app starts
@@ -87,14 +91,23 @@ async function call<T>(fn: 'executeLayer' | 'describeLayer' | 'parseLayerFile', 
  * data layer's store is put back, file writes fail): for showing what a
  * change would do.
  */
-export async function runProgram(source: string, appState?: { model?: unknown; messages?: unknown[]; preview?: boolean }): Promise<RunResult> {
+export async function runProgram(source: string, appState?: { model?: unknown; messages?: unknown[]; preview?: boolean; vars?: Vars }): Promise<RunResult> {
   const result = await call<Partial<RunResult>>('executeLayer', source, ...(appState ? [JSON.stringify(appState)] : []))
   return { success: false, errors: [], result: '', kind: 'none', logs: [], ...result }
 }
 
 /** Load a program without running it and describe its layer stack. */
-export function describeProgram(source: string): Promise<DescribeResult> {
-  return call<DescribeResult>('describeLayer', source)
+export function describeProgram(source: string, vars?: Vars): Promise<DescribeResult> {
+  return call<DescribeResult>('describeLayer', source, JSON.stringify({ vars: vars ?? {} }))
+}
+
+/** Which conditional layers are on at each point of a grid over two variables (runs no layer code). */
+export async function conditionGrid(
+  source: string,
+  grid: { vars: Vars; x: { name: string; values: VarValue[] }; y: { name: string; values: VarValue[] } },
+): Promise<ConditionGridResult> {
+  const result = await call<Partial<ConditionGridResult>>('conditionGrid', source, JSON.stringify(grid))
+  return { success: false, layers: [], cells: [], errors: [], ...result }
 }
 
 /** Split a .layer file into its layers, blend mode, and main expression. */

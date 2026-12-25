@@ -132,6 +132,23 @@ factorial(3)`;
     assert.strictEqual(f.mainExpression, 'a()');
   });
 
+  check('condition variables: defaults, values, describe, split, grid', () => {
+    const src = `@layers [core, bulk if weight >= 10, near if distance < 50]
+@layer core { fn f() = "core" }
+@layer bulk { fn f() = "bulk" }
+@layer near { fn f() = "near" }
+f()`;
+    assert.strictEqual(run(src).result, 'bulk'); // weight starts at 10
+    const vars = (v) => JSON.stringify({ vars: v });
+    assert.strictEqual(JSON.parse(globalThis.executeLayer(src, vars({ weight: 2, distance: 10 }))).result, 'near');
+    const d = JSON.parse(globalThis.describeLayer(src, vars({ distance: 10.5 })));
+    assert.deepStrictEqual(d.variables.map(v => [v.name, v.value, v.default, v.integer]), [['weight', 10, true, true], ['distance', 10.5, false, true]]);
+    assert.deepStrictEqual(d.conditions.map(c => [c.layer, c.active]), [['bulk', true], ['near', true]]);
+    assert.strictEqual(split(src).conditions.near, 'distance < 50');
+    const g = JSON.parse(globalThis.conditionGrid(src, JSON.stringify({ vars: {}, x: { name: 'weight', values: [0, 20] }, y: { name: 'distance', values: [10, 100] } })));
+    assert.deepStrictEqual([g.layers, g.cells], [['bulk', 'near'], [[2, 3], [0, 1]]]);
+  });
+
   if (failures > 0) {
     console.log(`\n${failures} check(s) failed`);
     process.exit(1);

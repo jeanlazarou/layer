@@ -1,7 +1,7 @@
 // Persists the editor workspace in localStorage so a refresh never loses
 // work. Storage can be unavailable (private mode, blocked site data), so
 // every access is guarded and failures fall back to the defaults.
-import type { BlendMode, BlendSettings, Layer } from './types'
+import type { BlendMode, BlendSettings, Layer, VarValue } from './types'
 
 const KEY = 'layer-editor:workspace:v1'
 
@@ -10,6 +10,8 @@ export interface Workspace {
   mainCode: string
   blend: BlendSettings
   projectName: string
+  /** The condition variables set (the others are at their default). */
+  vars: Record<string, VarValue>
 }
 
 /** Workspaces saved before per-function blend modes stored only a mode. */
@@ -26,6 +28,7 @@ export function loadWorkspace(): Workspace | null {
       mainCode: ws.mainCode,
       blend: ws.blend ?? { mode: ws.blendMode ?? 'override', perFunction: {} },
       projectName: ws.projectName ?? '',
+      vars: ws.vars && typeof ws.vars === 'object' ? ws.vars : {},
     }
   } catch {
     return null

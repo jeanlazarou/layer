@@ -1037,13 +1037,9 @@ func (i *Interpreter) Load(program *ast.Program) error {
 		}
 		for _, entry := range program.LayersDirective.Layers {
 			if entry.Condition != nil {
-				result, err := i.Eval(entry.Condition, i.localEnv)
+				active, err := i.evalCondition(entry)
 				if err != nil {
-					return fmt.Errorf("error evaluating condition for layer '%s': %w", entry.Name, err)
-				}
-				active, ok := result.(bool)
-				if !ok {
-					return i.error(entry.Condition, fmt.Sprintf("condition for layer '%s' must evaluate to a boolean, got %s", entry.Name, typeName(result)))
+					return err
 				}
 				if !active {
 					continue

@@ -428,6 +428,10 @@ Any expression works, including `and`/`or` and comparisons:
 @layers [core, verbose if level > 0 and level < 3]
 ```
 
+On the command line, `-D level=2` sets a variable (`layer run -D level=2 program.layer`). In the visual
+editor, the variables are listed under the layer stack, and a pad over two of them shows which layers each
+point turns on: open *Conditional layers: shipping prices* from the Examples menu.
+
 ### Mixed conditional and unconditional layers
 
 Unconditional layers are unaffected by the feature:

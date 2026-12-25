@@ -102,6 +102,102 @@ test('hovering a layer eye previews the output and the graph before the click', 
   await expect(page.getByText('● preview with data')).toBeVisible()
 })
 
+test('conditional layers: the condition pad sets the variables, and the stack and the output follow', async ({ page }) => {
+  await openEditor(page)
+  await openExample(page, /Conditional layers/)
+  // The conditions are kept, and saved.
+  await expect(page.getByRole('button', { name: 'Edit the condition of bulk' })).toHaveText('if weight >= 10')
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as .layer file' }).click()])
+  expect(await readFile((await download.path())!, 'utf8')).toContain('@layers [core, bulk if weight >= 10, remote if distance > 200, express if distance < 50 and weight < 5] blend: chain')
+
+  await run(page)
+  // The variables start at the first value a condition compares them with.
+  const vars = page.getByRole('group', { name: 'Condition variables' })
+  await expect(vars.getByRole('spinbutton', { name: 'weight' })).toHaveValue('10')
+  await expect(vars.getByRole('spinbutton', { name: 'distance' })).toHaveValue('200')
+  await expect(output(page)).toContainText('10 kg over 200 km: 18')
+  await expect(layerCard(page, 'bulk')).toContainText('Active: the condition holds')
+  await expect(layerCard(page, 'remote')).toContainText('Off: the condition is false')
+
+  // The pad paints where each layer is on.
+  const pad = vars.getByRole('slider', { name: 'Condition pad: weight and distance' })
+  for (const name of ['bulk', 'remote', 'express']) await expect(pad.locator(`[data-region="${name}"]`)).toHaveCount(1)
+  // Dragging sets both variables and re-runs live: the bottom-left corner is weight 0, distance 0.
+  const box = (await pad.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 2, box.y + box.height - 2, { steps: 6 })
+  await expect(output(page)).toContainText('0 kg over 0 km: 8')
+  await page.mouse.up()
+  await expect(pad).toHaveAttribute('aria-valuetext', 'weight 0, distance 0')
+  await expect(layerCard(page, 'express')).toContainText('Active: the condition holds')
+  await expect(layerCard(page, 'bulk')).toContainText('Off: the condition is false')
+  // Hovering tells what a point would turn on, without running it.
+  await page.mouse.move(box.x + box.width - 4, box.y + 4)
+  const readout = vars.getByTestId('condition-pad-readout')
+  await expect(readout).toHaveAttribute('title', 'weight 20, distance 400: turns on bulk, remote')
+  // Two lines, whatever the values: the panel doesn't jump while the pointer moves.
+  const height = (await readout.boundingBox())!.height
+  await page.mouse.move(box.x + 4, box.y + box.height - 4)
+  await expect(readout).toHaveAttribute('title', 'weight 0, distance 0: turns on express')
+  expect((await readout.boundingBox())!.height).toBe(height)
+  await page.mouse.move(box.x + box.width - 4, box.y + 4)
+  await expect(output(page)).toContainText('0 kg over 0 km: 8')
+  // Keys move the point a step (Shift: ten).
+  await pad.focus()
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowUp')
+  await expect(output(page)).toContainText('4 kg over 40 km: 24')
+
+  // Typed values too; a reset goes back to the default.
+  await vars.getByRole('spinbutton', { name: 'weight' }).fill('12')
+  await vars.getByRole('spinbutton', { name: 'distance' }).fill('300')
+  await expect(output(page)).toContainText('12 kg over 300 km: 36')
+  await vars.getByRole('button', { name: 'Reset weight to its default' }).click()
+  await expect(output(page)).toContainText('10 kg over 300 km: 33')
+})
+
+test('a layer given a condition in the stack reads a variable listed under it', async ({ page }) => {
+  await openEditor(page)
+  await run(page)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+  await layerCard(page, 'debug').click()
+  await page.getByRole('button', { name: 'Add a condition to debug' }).click()
+  await page.getByRole('textbox', { name: 'Condition of debug' }).fill('env == "dev"')
+  await page.keyboard.press('Enter')
+  // env starts at "dev": the condition holds.
+  await expect(layerCard(page, 'debug')).toContainText('Active: the condition holds')
+  const vars = page.getByRole('group', { name: 'Condition variables' })
+  const env = vars.getByRole('textbox', { name: 'env' })
+  await expect(env).toHaveValue('dev')
+  await env.fill('prod')
+  await expect(layerCard(page, 'debug')).toContainText('Off: the condition is false')
+  await expect(output(page)).not.toContainText('[INFO] factorial(5)')
+  await expect(output(page)).toContainText('⇒ 120')
+  await vars.getByRole('button', { name: 'env = "dev"' }).click()
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+
+  // A condition that fails says why.
+  const condition = page.getByRole('button', { name: 'Edit the condition of debug' })
+  await condition.click()
+  await page.getByRole('textbox', { name: 'Condition of debug' }).fill('env > 3')
+  await page.keyboard.press('Enter')
+  await expect(layerCard(page, 'debug')).toContainText('Off: the condition fails')
+  await expect(output(page)).toContainText("error evaluating condition for layer 'debug'")
+
+  // Escape cancels an edit; an empty condition removes it.
+  await condition.click()
+  await page.getByRole('textbox', { name: 'Condition of debug' }).fill('false')
+  await page.keyboard.press('Escape')
+  await expect(condition).toHaveText('if env > 3')
+  await condition.click()
+  await page.getByRole('textbox', { name: 'Condition of debug' }).fill('')
+  await page.keyboard.press('Enter')
+  await expect(condition).toHaveCount(0)
+  await expect(vars).toHaveCount(0)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+})
+
 test('the resolution panel shows which layer answers each call', async ({ page }) => {
   await openEditor(page)
   const panel = page.getByText('Who answers each call?').locator('..')

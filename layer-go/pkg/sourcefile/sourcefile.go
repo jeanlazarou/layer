@@ -7,6 +7,7 @@ package sourcefile
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/jeanlazarou/layer/pkg/lexer"
 	"github.com/jeanlazarou/layer/pkg/parser"
@@ -17,6 +18,10 @@ type File struct {
 	// EnabledLayers holds the layer names from the @layers directive, in
 	// declaration order (conditional entries are included by name).
 	EnabledLayers []string `json:"enabledLayers"`
+	// Conditions maps a layer listed with a condition (`debug if env ==
+	// "dev"`) to the condition's source text, on one line and without
+	// comments.
+	Conditions map[string]string `json:"conditions"`
 	// DeclaredLayers holds the names of all @layer blocks in source order,
 	// including blocks not listed in @layers (inactive layers).
 	DeclaredLayers []string `json:"declaredLayers"`
@@ -50,6 +55,7 @@ func Split(source string) (*File, error) {
 
 	file := &File{
 		EnabledLayers:  []string{},
+		Conditions:     make(map[string]string),
 		DeclaredLayers: []string{},
 		Layers:         make(map[string]string),
 		Purity:         make(map[string]string),
@@ -103,6 +109,9 @@ func Split(source string) (*File, error) {
 		next, nameTok, brace := nextSignificant(tokens, i)
 		switch next {
 		case lexer.LAYERS:
+			for name, text := range conditionTexts(tokens, i, func(from, to int) string { return string(runes[offsetOf(tokens[from]):offsetOf(tokens[to])]) }) {
+				file.Conditions[name] = text
+			}
 			// Skip past the directive so a file with no @layer blocks
 			// reports only the trailing code as its main expression.
 			if end := directiveEnd(tokens, i); end > 0 {
@@ -208,6 +217,71 @@ func directiveEnd(tokens []lexer.Token, atIndex int) int {
 		}
 	}
 	return -1
+}
+
+// conditionTexts returns the source text of each condition in the @layers
+// directive starting at atIndex, without comments and on one line.
+// source(from, to) is the text from token from up to token to (excluded).
+func conditionTexts(tokens []lexer.Token, atIndex int, source func(from, to int) string) map[string]string {
+	texts := map[string]string{}
+	i := skipComments(tokens, skipComments(tokens, atIndex+1)+1) // LAYERS, then LBRACKET
+	if i >= len(tokens) || tokens[i].Type != lexer.LBRACKET {
+		return texts
+	}
+	for i = skipComments(tokens, i+1); i < len(tokens) && tokens[i].Type == lexer.IDENTIFIER; {
+		name, _ := tokens[i].Value.(string)
+		i = skipComments(tokens, i+1)
+		if i < len(tokens) && tokens[i].Type == lexer.IDENTIFIER && tokens[i].Value == "if" {
+			first := skipComments(tokens, i+1)
+			// The condition ends at a comma or the closing bracket outside
+			// brackets of its own.
+			depth, last, j := 0, -1, first
+		scan:
+			for ; j < len(tokens); j++ {
+				switch tokens[j].Type {
+				case lexer.LPAREN, lexer.LBRACKET, lexer.LBRACE:
+					depth++
+				case lexer.RPAREN, lexer.RBRACKET, lexer.RBRACE:
+					if depth == 0 {
+						break scan
+					}
+					depth--
+				case lexer.COMMA:
+					if depth == 0 {
+						break scan
+					}
+				case lexer.EOF:
+					break scan
+				case lexer.COMMENT:
+					continue
+				}
+				last = j
+			}
+			var text strings.Builder
+			for k := first; k <= last; k++ {
+				if tokens[k].Type == lexer.COMMENT {
+					continue
+				}
+				piece := source(k, k+1) // the token and the space after it
+				token := strings.TrimRightFunc(piece, unicode.IsSpace)
+				text.WriteString(token)
+				if gap := piece[len(token):]; k < last && gap != "" {
+					if strings.Contains(gap, "\n") {
+						gap = " "
+					}
+					text.WriteString(gap)
+				}
+			}
+			if last >= first {
+				texts[name] = strings.TrimSpace(text.String())
+			}
+			i = j
+		}
+		if i < len(tokens) && tokens[i].Type == lexer.COMMA {
+			i = skipComments(tokens, i+1)
+		}
+	}
+	return texts
 }
 
 // matchingBrace returns the index of the RBRACE that closes the LBRACE at

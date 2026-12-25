@@ -28,12 +28,15 @@ var (
 	//   # Model: {count: 1}
 	sendComment  = regexp.MustCompile(`(?m)^#\s*Send:\s*(.+)$`)
 	modelComment = regexp.MustCompile(`(?m)^#\s*Model:\s*(.+)$`)
+	// Variables for @layers conditions, as with -D:  # Define: weight=12
+	defineComment = regexp.MustCompile(`(?m)^#\s*Define:\s*(\S+)\s*$`)
 )
 
 // TestExamples runs every program in examples/. When an example documents
 // its result with a "# Result: ..." comment, the output must match it. An
 // app example's "# Send: ..." messages are sent in order, and the final
-// model must match its "# Model: ..." comment.
+// model must match its "# Model: ..." comment. "# Define: name=value" lines
+// are passed as -D.
 func TestExamples(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(repoRoot, "examples", "*.layer"))
 	if err != nil || len(files) == 0 {
@@ -46,6 +49,9 @@ func TestExamples(t *testing.T) {
 			src, _ := os.ReadFile(file)
 
 			args := []string{"run"}
+			for _, m := range defineComment.FindAllSubmatch(src, -1) {
+				args = append(args, "-D", string(m[1]))
+			}
 			for _, m := range sendComment.FindAllSubmatch(src, -1) {
 				args = append(args, "--send", string(m[1]))
 			}

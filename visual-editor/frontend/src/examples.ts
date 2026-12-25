@@ -23,6 +23,7 @@ const FEATURED = [
   'blend_per_function',
   'blend_fallback_cache',
   'blend_collect_logging',
+  'conditional_shipping',
   'calculator',
   'simple_calculator',
 ]

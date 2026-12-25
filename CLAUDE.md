@@ -48,7 +48,7 @@ source → lexer (pkg/lexer) → parser (pkg/parser) → AST (pkg/ast)
        → Interpreter.Execute: evaluate the main expression
 pkg/runner   wraps the whole pipeline: Run / Describe → structured Result with located Issues,
              never panics. Used by cmd/layer, cmd/wasm and tests.
-pkg/sourcefile  splits a .layer file into editor parts (layers, purity, blend mode, main).
+pkg/sourcefile  splits a .layer file into editor parts (layers, conditions, purity, blend mode, main).
 pkg/layers   LayerContext: layer order, per-layer definitions, purity flags, blend mode.
 ```
 
@@ -120,7 +120,7 @@ CSS-keyframe SVGs (they animate inside `<img>`, including on GitHub) and show th
 
 **Examples and docs are tested**: every `examples/*.layer` must run (a `# Result: ...` comment is compared
 with the output; an app's `# Send: <msg>` lines are sent in order and the final model is compared with
-`# Model: ...`), and every ```` ```layer ```` block in README.md that starts with `@layers` must run
+`# Model: ...`; `# Define: name=value` lines are passed as `-D`), and every ```` ```layer ```` block in README.md that starts with `@layers` must run
 (`layer-go/cmd/layer/main_test.go`). Start an intentionally failing README snippet with a comment line.
 
 ## Visual editor notes
@@ -162,6 +162,13 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   description of the program with that layer toggled (`previewDescription`, shared with blend previews),
   the output a preview run (`previewOutput`); skipped after a slow run (`lastRunSlow`, set by every run).
   The previewed app view takes no messages.
+- Conditions (`Layer.condition`, kept by `projectFromSplit`/`buildProgram`; shown and edited on the cards)
+  read variables, the editor's `-D` (App's `vars`, only the names its conditions mention are passed:
+  `conditionNames`). Every WASM call sets `runner.Options.DefaultVars`, so a variable without a value starts
+  at its default (`interpreter.ConditionVar.Default`: the first literal a condition compares it with) and
+  the description reports `variables` and `conditions`. The condition pad
+  (`components/ConditionVariables.tsx`) paints `conditionGrid` (`runner.ConditionGrid`: the conditions
+  evaluated over a grid, no layer code run); variable changes re-run through `LiveRuns`.
 - Layer colors: core green, ui blue, debug orange, data purple.
 - Browser tests live in `e2e/editor.spec.ts`. They drive Monaco through `window.monaco` (`setCode` helper),
   navigate to `'./'` (never `'/'`, which breaks under the Pages sub-path), and find controls by role/label —

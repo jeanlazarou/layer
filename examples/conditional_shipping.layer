@@ -1,0 +1,37 @@
+# Conditional layers: shipping prices
+# A layer listed in @layers can carry a condition, which reads variables. On
+# the command line they come from -D:
+#
+#   layer run -D weight=12 -D distance=300 examples/conditional_shipping.layer
+#
+# In the editor they are listed under the layer stack, where a pad over two of
+# them shows which layers each point turns on. With blend: chain, every active
+# layer adjusts the price computed below it.
+
+@layers [core, bulk if weight >= 10, remote if distance > 200, express if distance < 50 and weight < 5] blend: chain
+
+@layer core {
+    # 4 to send a parcel, plus 2 per kg
+    fn price(kg) = 4 + kg * 2
+}
+
+@layer bulk {
+    # heavy parcels: 25% off
+    fn price(p) = p * 0.75
+}
+
+@layer remote {
+    # far away: a fixed surcharge
+    fn price(p) = p + 15
+}
+
+@layer express {
+    # small and near: delivered the same day, for twice the price
+    fn price(p) = p * 2
+}
+
+"{weight} kg over {distance} km: {price(weight)}"
+
+# Define: weight=12
+# Define: distance=300
+# Result: 12 kg over 300 km: 36

@@ -169,12 +169,10 @@ layer stack. Done:
 - **Hover preview in the layer stack**: hovering (or focusing) a layer's eye shows the output and the graph
   with that layer toggled before you click, like the live-preview swatches of an image editor: a preview
   run, and for an app its view with the current model, which takes no clicks while previewed.
-
-Proposed:
-
-- **XY pad over condition variables.** An editor pad over two `-D` variables, showing which conditional
-  layers each point activates. The editor doesn't keep conditions yet: opening a file includes conditional
-  entries by name.
+- **Condition pad**: the editor keeps the conditions of `@layers` (shown and edited on the layer cards) and
+  lists the variables they read, its `-D`. Each starts at the first value a condition compares it with. A
+  pad over two numeric variables paints where each conditional layer is on (the conditions evaluated over
+  a grid, no layer code run); dragging the point sets both and re-runs the program live.
 
 The live previews run the program on every change, on the main thread: see question D below. Scrubbing
 stops live runs after a slow one, the dial stops comparing modes after one, and the hover preview doesn't
@@ -198,7 +196,7 @@ run after one (it still re-describes the program for the graph). A worker would 
 9. ~~**Partial application (`?` holes)**~~ ✅ implemented
 10. **Direct manipulation in the editor** — program graph ✅ (experimental, with re-patching and
     pass-through sockets), scrubbable number literals ✅, blend dial ✅, `xy_pad` component ✅, radial
-    menu on graph nodes ✅, hover preview in the layer stack ✅; a pad over condition variables not started
+    menu on graph nodes ✅, hover preview in the layer stack ✅, condition variables and their pad ✅
 
 ## Open design questions
 

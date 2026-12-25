@@ -11,6 +11,46 @@ export interface Layer {
   code: string
   /** Custom layers only: true when declared as @layer<impure>. */
   impure?: boolean
+  /**
+   * The layer's condition in @layers (`weight >= 10`, without `if`): when
+   * enabled, it is active only while the condition holds. Not for core.
+   */
+  condition?: string
+}
+
+/** A value of a condition variable (plain data; the editor sets numbers, strings and booleans). */
+export type VarValue = number | string | boolean
+
+/** A variable the @layers conditions read (the CLI's -D), as the interpreter saw it. */
+export interface ConditionVariable {
+  name: string
+  /** The literals the conditions compare it with, in source order. */
+  values: VarValue[]
+  /** The layers whose conditions read it. */
+  layers: string[]
+  /** The value given, or its default: the first of `values` (true when there are none). */
+  value: VarValue
+  /** True when no value was given. */
+  default: boolean
+  /** It takes whole numbers. */
+  integer: boolean
+}
+
+/** Whether a layer's condition held. */
+export interface ConditionState {
+  layer: string
+  active: boolean
+  error?: string
+}
+
+/** The conditions evaluated over a grid of two variables (the condition pad). */
+export interface ConditionGridResult {
+  success: boolean
+  /** The layers with a condition, in @layers order. */
+  layers: string[]
+  /** cells[row][col]: bit k set when layers[k] is on at (x.values[col], y.values[row]); -1 where a condition fails. */
+  cells: number[][]
+  errors: Issue[]
 }
 
 export type LayerId = string | 'main'
@@ -146,6 +186,9 @@ export interface Description {
 export interface DescribeResult {
   success: boolean
   description?: Description
+  /** The variables the @layers conditions read, and whether each condition held. */
+  variables?: ConditionVariable[]
+  conditions?: ConditionState[]
   errors: Issue[]
 }
 
@@ -153,6 +196,8 @@ export interface SplitResult {
   success: boolean
   errors: Issue[]
   enabledLayers?: string[]
+  /** Layer name → its condition's text (`env == "dev"`). */
+  conditions?: Record<string, string>
   declaredLayers?: string[]
   layers?: Record<string, string>
   purity?: Record<string, 'pure' | 'impure'>
