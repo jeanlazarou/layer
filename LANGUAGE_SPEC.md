@@ -988,7 +988,7 @@ Each layer in the `@layers` list can carry an optional `if <expr>` guard. When t
 ### Semantics
 
 - A disabled layer leaves **no trace** in the layer stack — `@which`, `@inspect`, and explicit layer access (e.g., `debug.fn`) will not find it.
-- Conditions are evaluated in the interpreter's initial environment, so any variable set via the host API (e.g., `SetVar`) is visible.
+- Conditions are evaluated in the interpreter's initial environment, so any variable set via the host API (e.g., `SetVar`) is visible. On the command line, `-D name=value` sets one; a condition reading a variable that has no value is a runtime error. The visual editor lists the variables the conditions read and gives each a value, starting at the first value a condition compares it with (see `examples/conditional_shipping.layer`).
 - If all conditional layers are disabled, the program continues with only the unconditional layers.
 
 ### Use Cases
@@ -1892,7 +1892,7 @@ The UI layer builds declarative user interfaces. Components are plain values des
 
 ### Purity: building UI is pure
 
-The component constructors (`view`, `text`, `button`, `input`, `container`, `row`, `column`, `render`, `app`)
+The component constructors (`view`, `text`, `button`, `input`, `xy_pad`, `container`, `row`, `column`, `render`, `app`)
 only build values, so they are **pure** — pure layers (`core`, custom layers) may call them. Rendering and
 handling events are effects, and they belong to the runtime, outside Layer. The `ui` layer itself is still
 impure: code written *in* it may call effects such as `log`.
@@ -1915,6 +1915,7 @@ card("Hello", "built in a pure layer")
 | `text("…")` / `text({content})` | `content` | Any value is shown with its display form |
 | `button({label, on_click})` | `label`, `on_click` (a message) | Disabled when there is no app to receive the message |
 | `input({…})` | `name`, `value`, `type`, `label`, `placeholder`, `width`, `on_input` (a string tag) | `type: "number"` sends numbers |
+| `xy_pad({…})` | `x`, `y` (numbers), `on_change` (a string tag), `label`, `x_label`, `y_label`, `x_range`, `y_range` (`[low, high]`, default `[0, 1]`), `step` or `x_step` / `y_step` (default: about a hundredth of the range) | A point dragged over two ranges: two numbers set at once |
 | `row([…])`, `column([…])` | children | Horizontal / vertical layout |
 | `container(layout, [...])` | `"horizontal"` or `"vertical"` | General form of row/column |
 | `render(component)` | | The component as XML text |
@@ -1962,12 +1963,20 @@ The runtime starts from `init`, shows `view(model)`, and for every message sets
 
 **Messages are plain data.** A button's `on_click` is the message it sends — any plain value: `"inc"`,
 `{toggle: 3}`, `["move", 1, 2]`. An input's `on_input` is a string tag; typing sends `{tag: text}` (with a
-number for `type: "number"`). `update` usually dispatches with `match`, using string and record patterns.
+number for `type: "number"`). An `xy_pad`'s `on_change` is a string tag too: dragging sends
+`{tag: {x: …, y: …}}`, both values snapped to the steps and kept in the ranges. `update` usually dispatches
+with `match`, using string and record patterns.
 Functions are not messages: `button({on_click: λ(x) -> x})` is an error, and so is a model that contains a
 function. (Earlier versions used `onclick` code strings and `target`; both are now errors that explain the
 replacement.)
 
 **Don't name your view function `view`** — that is the panel constructor. `page` is a good name.
+
+**An `xy_pad` shows the model, not the pointer.** Its point is at `x` and `y`, the values the view passed
+from the model, so whatever `update` does with a position (clamp it, keep the sides of a square equal) is
+what you see. In the editor, a drag sends positions as the point moves and is one entry in the history;
+when the program is slow, positions in between are skipped, never the last one. See
+`examples/app_rectangle.layer`.
 
 ### Running apps
 

@@ -3,6 +3,7 @@ package interpreter
 import (
 	"encoding/xml"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -116,7 +117,88 @@ func (a *App) String() string {
 // uiPureFunctions are the ui layer's constructors. They only build values,
 // so pure layers may call them; the effects (rendering, events) belong to
 // the runtime.
-var uiPureFunctions = []string{"view", "text", "button", "input", "container", "row", "column", "render", "app"}
+var uiPureFunctions = []string{"view", "text", "button", "input", "xy_pad", "container", "row", "column", "render", "app"}
+
+const xyPadUsage = `xy_pad({x: model.a, y: model.b, on_change: "tag"}) — dragging sends {tag: {x: …, y: …}}`
+
+var xyPadProps = []string{"x", "y", "on_change", "label", "x_label", "y_label", "x_range", "y_range", "step", "x_step", "y_step"}
+
+// xyPad builds xy_pad({x, y, on_change, label, x_label, y_label, x_range,
+// y_range, step | x_step, y_step}): a point dragged over two ranges. The
+// rendered props are complete — ranges default to [0, 1] and an axis's step
+// to about a hundredth of its range — so runtimes need no defaults.
+func xyPad(args ...interface{}) (interface{}, error) {
+	if len(args) != 1 {
+		return nil, fmt.Errorf("xy_pad expects 1 argument (props): %s", xyPadUsage)
+	}
+	props, ok := args[0].(map[string]interface{})
+	if !ok {
+		return nil, fmt.Errorf("xy_pad expects a record of props, got %s: %s", typeName(args[0]), xyPadUsage)
+	}
+	if err := checkProps("xy_pad", props); err != nil {
+		return nil, err
+	}
+	for key := range props {
+		if !containsString(xyPadProps, key) {
+			return nil, fmt.Errorf("xy_pad: unknown prop '%s' (props: %s)", key, strings.Join(xyPadProps, ", "))
+		}
+	}
+	if tag, ok := props["on_change"]; ok {
+		if _, isString := tag.(string); !isString {
+			return nil, fmt.Errorf("xy_pad: on_change must be a string tag — dragging sends the message {tag: {x: …, y: …}}, got %s", typeName(tag))
+		}
+	}
+	out := make(map[string]interface{}, len(props)+4)
+	for key, value := range props {
+		if key != "step" {
+			out[key] = value
+		}
+	}
+	for _, axis := range []string{"x", "y"} {
+		value, ok := props[axis]
+		if !ok {
+			return nil, fmt.Errorf("xy_pad: %s is missing — %s", axis, xyPadUsage)
+		}
+		if toFloat64(value) == nil {
+			return nil, fmt.Errorf("xy_pad: %s must be a number, got %s", axis, typeName(value))
+		}
+		lo, hi := 0.0, 1.0
+		rangeKey := axis + "_range"
+		if r, ok := props[rangeKey]; ok {
+			ends, isList := r.([]interface{})
+			if !isList || len(ends) != 2 || toFloat64(ends[0]) == nil || toFloat64(ends[1]) == nil || *toFloat64(ends[0]) >= *toFloat64(ends[1]) {
+				return nil, fmt.Errorf("xy_pad: %s must be [low, high] with low < high, got %s", rangeKey, Show(r))
+			}
+			lo, hi = *toFloat64(ends[0]), *toFloat64(ends[1])
+		} else {
+			out[rangeKey] = []interface{}{int64(0), int64(1)}
+		}
+		stepKey := axis + "_step"
+		step, given := props[stepKey]
+		if !given {
+			stepKey = "step"
+			step, given = props["step"]
+		}
+		if !given {
+			out[axis+"_step"] = math.Pow(10, math.Floor(math.Log10((hi-lo)/100)))
+			continue
+		}
+		if f := toFloat64(step); f == nil || *f <= 0 {
+			return nil, fmt.Errorf("xy_pad: %s must be a positive number, got %s", stepKey, Show(step))
+		}
+		out[axis+"_step"] = step
+	}
+	return &UIComponent{Type: "xy_pad", Props: out, Children: []interface{}{}}, nil
+}
+
+func containsString(list []string, s string) bool {
+	for _, item := range list {
+		if item == s {
+			return true
+		}
+	}
+	return false
+}
 
 // SetupUILayer sets up the UI layer with component constructors
 func SetupUILayer(lc *layers.LayerContext) {
@@ -185,6 +267,9 @@ func SetupUILayer(lc *layers.LayerContext) {
 
 	// input({name, value, type, placeholder, label, on_input: tag})
 	lc.Define("input", propsComponent("input"))
+
+	// xy_pad({x, y, on_change: tag, ...}) — two numbers set by dragging a point
+	lc.Define("xy_pad", xyPad)
 
 	// container(layout, children)
 	lc.Define("container", func(args ...interface{}) (interface{}, error) {

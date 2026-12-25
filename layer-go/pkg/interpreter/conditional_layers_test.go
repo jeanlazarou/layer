@@ -1,6 +1,7 @@
 package interpreter
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/jeanlazarou/layer/pkg/lexer"
@@ -162,5 +163,41 @@ func TestUnconditionalLayersStillWork(t *testing.T) {
 	// debug skipped, ui active → ui wins
 	if result := mustExecute(t, source); result != "ui" {
 		t.Errorf("expected \"ui\", got %v", result)
+	}
+}
+
+func TestConditionVars(t *testing.T) {
+	src := `@layers [core, debug if env == "dev" or "test" == env, perf if level > 2 and level <= 5 and str_length(env) > 0, cold if temp < -5, beta if enabled]
+@layer core { fn f() = 1 }
+f()`
+	tokens, err := lexer.Tokenize(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars := NewInterpreter().ConditionVars(program)
+	got := fmt.Sprintf("%v", vars)
+	want := `[{env [dev test] [debug perf]} {level [2 5] [perf]} {temp [-5] [cold]} {enabled [] [beta]}]`
+	if got != want {
+		t.Errorf("ConditionVars = %s, want %s", got, want)
+	}
+	if d := vars[3].Default(); d != true {
+		t.Errorf("a variable compared with nothing defaults to true, got %v", d)
+	}
+	if d := vars[1].Default(); d != int64(2) {
+		t.Errorf("level defaults to the first value it is compared with, got %v", d)
+	}
+
+	interp := NewInterpreter()
+	interp.SetVar("env", "dev")
+	interp.SetVar("level", int64(3))
+	interp.SetVar("temp", 1.5)
+	interp.SetVar("enabled", "yes")
+	states := fmt.Sprintf("%v", interp.ConditionStates(program))
+	if want := `[{debug true } {perf true } {cold false } {beta false condition for layer 'beta' must evaluate to a boolean, got string}]`; states != want {
+		t.Errorf("ConditionStates = %s, want %s", states, want)
 	}
 }

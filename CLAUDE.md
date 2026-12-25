@@ -48,7 +48,7 @@ source → lexer (pkg/lexer) → parser (pkg/parser) → AST (pkg/ast)
        → Interpreter.Execute: evaluate the main expression
 pkg/runner   wraps the whole pipeline: Run / Describe → structured Result with located Issues,
              never panics. Used by cmd/layer, cmd/wasm and tests.
-pkg/sourcefile  splits a .layer file into editor parts (layers, purity, blend mode, main).
+pkg/sourcefile  splits a .layer file into editor parts (layers, conditions, purity, blend mode, main).
 pkg/layers   LayerContext: layer order, per-layer definitions, purity flags, blend mode.
 ```
 
@@ -56,8 +56,9 @@ Key interpreter files (`layer-go/pkg/interpreter/`):
 - `interpreter.go` — `Closure`, `Eval`, blend modes (`lookupWithBlend`), `Load`/`Execute`, runtime purity checks
 - `check.go` — static checks: undefined names, unknown/inactive layers, purity violations (all reported at once)
 - `values.go` — `RuntimeError` (position + Layer call trace), `CheckError`, `Show` (display format), `typeName`
-- `describe.go` — stack/resolution description and call graph (references + the layers answering each,
-  via the checker's `onRef` hook), used by the editor's "who answers each call?" panel and program graph
+- `describe.go` — stack/resolution description and call graph (references + the layers answering each +
+  every use's position, via the checker's `onRef` hook), used by the editor's "who answers each call?" panel
+  and program graph
 - `limits_js.go` / `limits_other.go` — recursion limits; under WASM, deep calls hop goroutines (see below)
 - `core_layer.go`, `debug_layer.go`, `ui_layer.go`, `data_layer_native.go` / `data_layer_wasm.go` — built-ins
 
@@ -80,7 +81,7 @@ Key interpreter files (`layer-go/pkg/interpreter/`):
   `runner.Run` drives apps statelessly: `Options.Model` (JSON) + `Messages` (JSON) / `Send` (Layer expressions)
   → `Result.Model`/`ModelText`/`Display` (view XML; a list of components becomes a column). Handlers render as
   JSON attributes (`on_click`, `on_input`). The ui constructors are pure exceptions, so pure layers can build
-  UI. `onclick`/`target` props are errors that explain the replacement.
+  UI. `xy_pad`'s `on_change` tag sends `{tag: {x, y}}`. `onclick`/`target` props are errors that explain the replacement.
 - **Purity**: `core` and custom layers are pure; `ui`/`debug`/`data` impure; `@layer<impure> name` opts in.
   Enforced statically (check.go) and at runtime.
 - **Blend modes**: `@layers [...] blend: chain` (all names) or `blend: {fetch: fallback, _: chain}` (per
@@ -119,7 +120,7 @@ CSS-keyframe SVGs (they animate inside `<img>`, including on GitHub) and show th
 
 **Examples and docs are tested**: every `examples/*.layer` must run (a `# Result: ...` comment is compared
 with the output; an app's `# Send: <msg>` lines are sent in order and the final model is compared with
-`# Model: ...`), and every ```` ```layer ```` block in README.md that starts with `@layers` must run
+`# Model: ...`; `# Define: name=value` lines are passed as `-D`), and every ```` ```layer ```` block in README.md that starts with `@layers` must run
 (`layer-go/cmd/layer/main_test.go`). Start an intentionally failing README snippet with a comment line.
 
 ## Visual editor notes
@@ -127,14 +128,47 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
 - `src/program.ts` assembles editor state into a program (`buildProgram`) and maps interpreter positions back
   to a layer + line (`locateIssue`); the editor's layer order is top-first, the program's is bottom-first.
 - Live diagnostics call `describeLayer` (debounced) on every edit; runs call `executeLayer`.
+- Number scrubbing (`src/language/numberScrub.ts`): ⌥/Alt + drag on a number literal. Listeners go on
+  `editor.getContainerDomNode()` — `getDomNode()` is replaced whenever the model (buffer) changes. App
+  re-runs live (`src/liveRuns.ts`: one waiting run at most; stops after a slow run until the release). Tests drive undo with
+  `editor.trigger(…, 'undo')`: Monaco's keybindings follow the user agent, which says Windows in Playwright.
 - Program graph (`src/graph.ts` model/layout, `components/ProgramGraph.tsx`): rows = layers, columns = function
   names. It renders nothing while hidden but keeps its state (focus, filters). Blend-mode hover previews
-  re-describe the program with the previewed `BlendSettings` (App's `blendPreview`).
+  re-describe the program with the previewed `BlendSettings` (App's `blendPreview`). Graph edits
+  (`src/repatch.ts`: re-patching, pass-through sockets) rewrite code at `Reference.uses` positions — columns
+  count code points, not UTF-16 units — after checking the text there; App refuses them when the
+  description is older than the program (`describedSource`). They re-run like structural changes and keep
+  one undo snapshot. Tests find cords by `data-cord` and click points from `getPointAtLength`.
+  A node's radial menu (`components/RadialMenu.tsx`, right-click / Shift+F10) keeps every action in a fixed
+  place and disables the ones that don't apply, with the reason. Wrapping adds a layer above the answering
+  definition (`repatch.ts` `wrapInLayer`); hiding a layer is a graph edit too, so both can be undone. It
+  portals with `react-dom`'s `createPortal`: MUI's `Portal` mounts its children a render late, after the
+  effect that focuses the menu. Playwright waits forever to click an `aria-disabled` item: use `force`.
+- Blend dial (`components/BlendDial.tsx`, graph column headers): turning previews the rewiring (`blendPreview`)
+  and shows each mode's result from preview runs — `executeLayer(source, {preview: true})` /
+  `runner.Options.Preview`: the data layer's in-memory store is restored (`interpreter.KeepStore`) and its
+  file-changing built-ins fail. Use preview runs for any program the user hasn't chosen. Comparing stops
+  after a run slower than 150 ms. Don't hide a focused control with `visibility: hidden`: it loses focus.
 - Apps: `App.tsx` keeps an `AppSession` (every step: message, model, view) for the inspector and time travel;
   each message is `executeLayer(source, {model, messages: [msg]})` — never splice user text into source.
   App operations go through a queue so rapid events apply in order. Run/structural changes re-render with the
   current model (hot reload); Restart starts from init. Input keystrokes are merged into one history entry
   (`AppStep.group`).
+- `xy_pad` (`components/XYPad.tsx`, rendered by UIPreview): drags send `{tag: {x, y}}` through `onPadDrag`;
+  App sends only the latest waiting position (positions are absolute) and stops live runs after a slow one
+  (`src/liveRuns.ts`, shared with number scrubbing). The point shows the props (the model), a ring the
+  pointer. The interpreter fills in its default ranges and steps, so the XML is complete.
+- Hover preview (App's `layerPreview`, set after `PREVIEW_DELAY_MS` on a layer eye): the graph gets a
+  description of the program with that layer toggled (`previewDescription`, shared with blend previews),
+  the output a preview run (`previewOutput`); skipped after a slow run (`lastRunSlow`, set by every run).
+  The previewed app view takes no messages.
+- Conditions (`Layer.condition`, kept by `projectFromSplit`/`buildProgram`; shown and edited on the cards)
+  read variables, the editor's `-D` (App's `vars`, only the names its conditions mention are passed:
+  `conditionNames`). Every WASM call sets `runner.Options.DefaultVars`, so a variable without a value starts
+  at its default (`interpreter.ConditionVar.Default`: the first literal a condition compares it with) and
+  the description reports `variables` and `conditions`. The condition pad
+  (`components/ConditionVariables.tsx`) paints `conditionGrid` (`runner.ConditionGrid`: the conditions
+  evaluated over a grid, no layer code run); variable changes re-run through `LiveRuns`.
 - Layer colors: core green, ui blue, debug orange, data purple.
 - Browser tests live in `e2e/editor.spec.ts`. They drive Monaco through `window.monaco` (`setCode` helper),
   navigate to `'./'` (never `'/'`, which breaks under the Pages sub-path), and find controls by role/label —

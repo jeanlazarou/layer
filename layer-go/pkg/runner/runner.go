@@ -63,12 +63,20 @@ type Options struct {
 	// Vars are seeded into the program's top-level scope before it runs
 	// (conditions in @layers, current values of UI inputs).
 	Vars map[string]interface{}
+	// DefaultVars gives every variable the @layers conditions read and Vars
+	// doesn't set its default (interpreter.ConditionVar.Default) instead of
+	// failing: the editor's condition variables start there.
+	DefaultVars bool
 	// LogSink, when non-nil, receives log lines as they are produced.
 	// Lines are always collected in Result.Logs as well.
 	LogSink func(line string)
 	// CheckOnly loads and checks the program without running the main
 	// expression.
 	CheckOnly bool
+	// Preview runs the program to show what a change would do, leaving no
+	// trace: the data layer's key-value store (data.set) is put back
+	// afterwards, and its built-ins that change files fail.
+	Preview bool
 
 	// The options below apply when the main expression returns an app.
 	//
@@ -114,9 +122,11 @@ func Run(source string, opts Options) (res Result) {
 
 	interp := interpreter.NewInterpreter()
 	interp.LogSink = opts.LogSink
-	for k, v := range opts.Vars {
-		interp.SetVar(k, v)
+	if opts.Preview {
+		interp.Preview = true
+		defer interpreter.KeepStore()()
 	}
+	seedVars(interp, program, opts)
 	defer func() { res.Logs = append(res.Logs, interp.Logs()...) }()
 
 	if opts.CheckOnly {
@@ -278,13 +288,19 @@ func evalExpression(interp *interpreter.Interpreter, src string) (interface{}, e
 type DescribeResult struct {
 	Success     bool                     `json:"success"`
 	Description *interpreter.Description `json:"description,omitempty"`
-	Errors      []Issue                  `json:"errors"`
+	// Variables are the variables the @layers conditions read, and
+	// Conditions whether each condition held with them (also when loading
+	// failed).
+	Variables  []Variable                   `json:"variables"`
+	Conditions []interpreter.ConditionState `json:"conditions"`
+	Errors     []Issue                      `json:"errors"`
 }
 
 // Describe loads source (without running the main expression) and reports
-// its layer stack and how each user-defined name resolves.
-func Describe(source string) (res DescribeResult) {
-	res = DescribeResult{Errors: []Issue{}}
+// its layer stack and how each user-defined name resolves. Of opts, only
+// Vars and DefaultVars apply.
+func Describe(source string, opts Options) (res DescribeResult) {
+	res = DescribeResult{Variables: []Variable{}, Conditions: []interpreter.ConditionState{}, Errors: []Issue{}}
 	defer func() {
 		if r := recover(); r != nil {
 			res.Success = false
@@ -299,6 +315,10 @@ func Describe(source string) (res DescribeResult) {
 	}
 	interp := interpreter.NewInterpreter()
 	interp.LogSink = nil
+	res.Variables = seedVars(interp, program, opts)
+	if states := interp.ConditionStates(program); states != nil {
+		res.Conditions = states
+	}
 	// Check errors don't prevent describing the stack: definitions are
 	// already registered when the checks run.
 	if err := interp.Load(program); err != nil {

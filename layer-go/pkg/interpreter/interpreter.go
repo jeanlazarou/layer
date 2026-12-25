@@ -156,6 +156,11 @@ type Interpreter struct {
 	// only collect lines (see Logs).
 	LogSink func(line string)
 	logs    []string
+
+	// Preview marks a run made to show what a change would do (the editor's
+	// blend-mode dial): the data layer's built-ins that change stored files
+	// fail instead. Set it before Load. See also KeepStore.
+	Preview bool
 }
 
 // emit records a log line and forwards it to LogSink.
@@ -296,6 +301,9 @@ func (i *Interpreter) EnableLayer(layerName string) error {
 			i.layerContext.MarkPureException("data", name)
 		}
 		SetupDataLayer(i.layerContext)
+		if i.Preview {
+			i.refuseStorageWrites()
+		}
 	}
 
 	return nil
@@ -1029,13 +1037,9 @@ func (i *Interpreter) Load(program *ast.Program) error {
 		}
 		for _, entry := range program.LayersDirective.Layers {
 			if entry.Condition != nil {
-				result, err := i.Eval(entry.Condition, i.localEnv)
+				active, err := i.evalCondition(entry)
 				if err != nil {
-					return fmt.Errorf("error evaluating condition for layer '%s': %w", entry.Name, err)
-				}
-				active, ok := result.(bool)
-				if !ok {
-					return i.error(entry.Condition, fmt.Sprintf("condition for layer '%s' must evaluate to a boolean, got %s", entry.Name, typeName(result)))
+					return err
 				}
 				if !active {
 					continue

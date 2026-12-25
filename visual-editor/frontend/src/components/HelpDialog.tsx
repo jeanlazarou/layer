@@ -154,7 +154,8 @@ app({init: {count: 0, step: 1}, update: update, view: page})`}</Code>
 
       <Section title="Shortcuts">
         <Typography variant="body2">
-          <strong>⌘/Ctrl + Enter</strong> runs the program. Your work is saved in this browser automatically; use Save to download a{' '}
+          <strong>⌘/Ctrl + Enter</strong> runs the program. Hold <strong>⌥/Alt</strong> over a number and drag sideways to change it:
+          the program re-runs as you drag (Shift: steps of 10). Your work is saved in this browser automatically; use Save to download a{' '}
           <code>.layer</code> file you can run with the CLI.
         </Typography>
       </Section>

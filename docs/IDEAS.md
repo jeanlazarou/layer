@@ -145,6 +145,41 @@ Turns the visual editor into a powerful teaching and debugging tool.
 
 ---
 
+## 9. Visual Editor — Direct Manipulation
+
+Controls borrowed from creative tools (patch cords, scrubbable values, dials, pads, pie menus), applied to the
+layer stack. Done:
+
+- The **program graph**: layers as rows, functions as columns, references as patch cords, with
+  focus/depth/isolate to limit it. It edits the composition too: dragging a cord onto another definition
+  rewrites every use in the caller (`f` ↔ `core.f` ↔ `debug.f`), and a **+** socket in an empty cell adds a
+  pass-through, `fn f(x) = core.f(x)`, to that layer. Sockets are offered only for names that resolve by
+  override: in chain, collect or fallback a pass-through would join the combination and change the result.
+- **Scrubbable number literals**: ⌥/Alt + drag in the code; the program re-runs as the number changes.
+- **Rotary dial for blend modes**, in the graph's column headers: four detents (override, chain, collect,
+  fallback). Turning it previews the rewiring, and the dial shows what the program returns with each mode;
+  release applies. The results come from preview runs (`runner.Options.Preview`), which leave no trace.
+- **XY pad**: an `xy_pad` component in the ui layer. The view chooses to show one and dragging it sends
+  messages, `{tag: {x, y}}`, so `update` decides what changes, as for any input; the view follows live and
+  a drag is one history entry. (A pad in the editor's app inspector setting model fields directly would
+  skip `update` and leave derived fields stale.)
+- **Radial menu on graph nodes**: right-click (or flick, or Shift+F10) for focus, open code, wrap in a
+  layer, blend mode, hide the layer, hide its row. Wrapping adds a layer just above the definition with a
+  pass-through, impure when the wrapped layer is.
+- **Hover preview in the layer stack**: hovering (or focusing) a layer's eye shows the output and the graph
+  with that layer toggled before you click, like the live-preview swatches of an image editor: a preview
+  run, and for an app its view with the current model, which takes no clicks while previewed.
+- **Condition pad**: the editor keeps the conditions of `@layers` (shown and edited on the layer cards) and
+  lists the variables they read, its `-D`. Each starts at the first value a condition compares it with. A
+  pad over two numeric variables paints where each conditional layer is on (the conditions evaluated over
+  a grid, no layer code run); dragging the point sets both and re-runs the program live.
+
+The live previews run the program on every change, on the main thread: see question D below. Scrubbing
+stops live runs after a slow one, the dial stops comparing modes after one, and the hover preview doesn't
+run after one (it still re-describes the program for the graph). A worker would lift these limits.
+
+---
+
 ## Implementation Status
 
 1. ~~**Guard clauses**~~ ✅ implemented
@@ -159,6 +194,9 @@ Turns the visual editor into a powerful teaching and debugging tool.
 8. ~~**Visual editor diff view**~~ ✅ implemented — diff pills on the selected layer card, plus the
    "who answers each call?" panel
 9. ~~**Partial application (`?` holes)**~~ ✅ implemented
+10. **Direct manipulation in the editor** — program graph ✅ (experimental, with re-patching and
+    pass-through sockets), scrubbable number literals ✅, blend dial ✅, `xy_pad` component ✅, radial
+    menu on graph nodes ✅, hover preview in the layer stack ✅, condition variables and their pad ✅
 
 ## Open design questions
 

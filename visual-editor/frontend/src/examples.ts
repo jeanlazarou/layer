@@ -19,9 +19,11 @@ const FEATURED = [
   'debug_trace',
   'app_counter',
   'app_todo',
+  'app_rectangle',
   'blend_per_function',
   'blend_fallback_cache',
   'blend_collect_logging',
+  'conditional_shipping',
   'calculator',
   'simple_calculator',
 ]

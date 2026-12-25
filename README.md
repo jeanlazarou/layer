@@ -204,7 +204,7 @@ Not implemented: type inference (specified, not built), modules, a REPL.
 
 ```
 examples/           runnable .layer programs (all run in CI; "# Result:" and, for apps, "# Send:"/"# Model:"
-                    comments are checked)
+                    comments are checked; "# Define: name=value" lines are passed as -D)
 layer-go/           the interpreter
   cmd/layer/        command-line runner
   cmd/wasm/         WebAssembly bridge used by the editor

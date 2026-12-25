@@ -29,7 +29,9 @@ result value + log lines, or a located error
 `pkg/runner` wraps the whole pipeline (`Run`, `Describe`) and converts any failure into located `Issue`s
 (`lexer | parser | check | runtime | internal`). It recovers from interpreter panics, which matters under
 WebAssembly where a panic would end the Go runtime for every later call. The CLI, the WASM bridge and the
-tests all go through it.
+tests all go through it. `Options.Preview` runs a program the user hasn't chosen (the editor compares blend
+modes with it) without lasting effects: the data layer's key-value store is put back afterwards and its
+built-ins that change files fail.
 
 ## Packages
 
@@ -128,7 +130,9 @@ React + MUI + Monaco (`visual-editor/frontend`). Editor state (layers top-first,
 is assembled into a program by `src/program.ts`, which also maps interpreter positions back to a layer and
 line. `describeLayer` runs on every edit (debounced) for live diagnostics, the "who answers each call?"
 panel and the program graph (its `definitions`/`main` call graph lists every reference with the layers that
-answer it, computed by the checker's walker with the interpreter's resolution rules); `executeLayer` runs programs and UI button handlers (input values passed as JSON variables). See
+answer it and the position of each use, computed by the checker's walker with the interpreter's resolution
+rules; re-patching a cord in the graph rewrites the code at those positions, after checking the text there);
+`executeLayer` runs programs and UI button handlers (input values passed as JSON variables). See
 [visual-editor/README.md](../visual-editor/README.md).
 
 ## Not implemented

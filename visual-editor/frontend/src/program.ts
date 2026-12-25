@@ -75,6 +75,27 @@ function blendClause(blend: BlendSettings, included: Layer[]): string {
   return ` blend: {${parts.join(', ')}}`
 }
 
+/**
+ * The names the enabled layers' conditions mention (strings left out): the
+ * condition variables worth passing to a run. A variable set for a condition
+ * since removed is not passed, so code can't read it (as without -D).
+ */
+export function conditionNames(layers: Layer[]): Set<string> {
+  const names = new Set<string>()
+  for (const l of layers) {
+    if (!l.enabled || !l.condition || l.name === 'core') continue
+    const code = l.condition.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '')
+    for (const m of code.matchAll(/[A-Za-z_]\w*/g)) names.add(m[0])
+  }
+  return names
+}
+
+/** A layer's entry in @layers: its name, and its condition (on one line). */
+function layerEntry(layer: Layer): string {
+  const condition = layer.name !== 'core' ? layer.condition?.replace(/\s*\n\s*/g, ' ').trim() : ''
+  return condition ? `${layer.name} if ${condition}` : layer.name
+}
+
 /** Assemble editor layers (top of the stack first) into a program. */
 export function buildProgram(layers: Layer[], mainCode: string, blend: BlendSettings, opts: BuildOptions = {}): Program {
   const indent = opts.indent ?? 0
@@ -85,7 +106,7 @@ export function buildProgram(layers: Layer[], mainCode: string, blend: BlendSett
   const bottomUp = [...layers].reverse()
   const enabled = bottomUp.filter(l => l.enabled)
   const included = opts.includeDisabled ? bottomUp : enabled
-  lines.push(`@layers [${enabled.map(l => l.name).join(', ')}]${blendClause(blend, included)}`, '')
+  lines.push(`@layers [${enabled.map(layerEntry).join(', ')}]${blendClause(blend, included)}`, '')
 
   for (const layer of included) {
     const annotation = !isBuiltinLayer(layer.name) && layer.impure ? '<impure>' : ''
@@ -149,6 +170,7 @@ export function projectFromSplit(split: SplitResult): Project {
   const declared = split.declaredLayers ?? []
   const code = split.layers ?? {}
   const purity = split.purity ?? {}
+  const conditions = split.conditions ?? {}
 
   const ordered: string[] = []
   const add = (name: string) => {
@@ -167,6 +189,7 @@ export function projectFromSplit(split: SplitResult): Project {
     locked: name === 'core',
     code: code[name] ?? `# ${name} layer\n`,
     impure: purity[name] === 'impure' ? true : undefined,
+    condition: name !== 'core' ? conditions[name] : undefined,
   }))
 
   const perFunction: Record<string, BlendMode> = {}

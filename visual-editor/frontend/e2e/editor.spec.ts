@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 // Each test starts from a fresh browser context, so the editor shows the
 // default project (debug wrapping core.factorial) and localStorage is empty.
@@ -70,6 +70,134 @@ test('hiding a layer re-runs the program without it', async ({ page }) => {
   await expect(output(page)).toContainText('[INFO] factorial(5)')
 })
 
+test('hovering a layer eye previews the output and the graph before the click', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }) // nodes move at once when the layout changes
+  await openEditor(page)
+  await run(page)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+
+  const eye = layerCard(page, 'debug').locator('button[title="Disable layer"]')
+  await eye.hover()
+  await expect(page.getByText('● preview without debug')).toBeVisible()
+  await expect(output(page)).not.toContainText('[INFO] factorial(5)')
+  await expect(output(page)).toContainText('⇒ 120')
+  await expect(layerCard(page, 'debug')).toContainText('→ hidden (preview)')
+  await page.getByText('Layer Stack').hover() // away from the eye: the real output is back
+  await expect(page.getByText('● preview without debug')).toHaveCount(0)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+
+  // The graph previews it too; clicking applies it and ends the preview.
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  await expect(page.getByRole('button', { name: 'debug.factorial', exact: true })).toBeVisible()
+  await eye.hover()
+  await expect(page.getByText('● previewing without debug · click the eye to apply')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'debug.factorial', exact: true })).toHaveCount(0)
+  await eye.click()
+  await expect(layerCard(page, 'debug').locator('button[title="Enable layer"]')).toBeVisible()
+  await expect(page.getByText(/● preview/)).toHaveCount(0) // still hovered: no preview of toggling back
+  await expect(output(page)).not.toContainText('[INFO] factorial(5)')
+
+  // Focusing an eye previews too: data is hidden, so "with data".
+  await layerCard(page, 'data').locator('button[title="Enable layer"]').focus()
+  await expect(page.getByText('● preview with data')).toBeVisible()
+})
+
+test('conditional layers: the condition pad sets the variables, and the stack and the output follow', async ({ page }) => {
+  await openEditor(page)
+  await openExample(page, /Conditional layers/)
+  // The conditions are kept, and saved.
+  await expect(page.getByRole('button', { name: 'Edit the condition of bulk' })).toHaveText('if weight >= 10')
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as .layer file' }).click()])
+  expect(await readFile((await download.path())!, 'utf8')).toContain('@layers [core, bulk if weight >= 10, remote if distance > 200, express if distance < 50 and weight < 5] blend: chain')
+
+  await run(page)
+  // The variables start at the first value a condition compares them with.
+  const vars = page.getByRole('group', { name: 'Condition variables' })
+  await expect(vars.getByRole('spinbutton', { name: 'weight' })).toHaveValue('10')
+  await expect(vars.getByRole('spinbutton', { name: 'distance' })).toHaveValue('200')
+  await expect(output(page)).toContainText('10 kg over 200 km: 18')
+  await expect(layerCard(page, 'bulk')).toContainText('Active: the condition holds')
+  await expect(layerCard(page, 'remote')).toContainText('Off: the condition is false')
+
+  // The pad paints where each layer is on.
+  const pad = vars.getByRole('slider', { name: 'Condition pad: weight and distance' })
+  for (const name of ['bulk', 'remote', 'express']) await expect(pad.locator(`[data-region="${name}"]`)).toHaveCount(1)
+  // Dragging sets both variables and re-runs live: the bottom-left corner is weight 0, distance 0.
+  const box = (await pad.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 2, box.y + box.height - 2, { steps: 6 })
+  await expect(output(page)).toContainText('0 kg over 0 km: 8')
+  await page.mouse.up()
+  await expect(pad).toHaveAttribute('aria-valuetext', 'weight 0, distance 0')
+  await expect(layerCard(page, 'express')).toContainText('Active: the condition holds')
+  await expect(layerCard(page, 'bulk')).toContainText('Off: the condition is false')
+  // Hovering tells what a point would turn on, without running it.
+  await page.mouse.move(box.x + box.width - 4, box.y + 4)
+  const readout = vars.getByTestId('condition-pad-readout')
+  await expect(readout).toHaveAttribute('title', 'weight 20, distance 400: turns on bulk, remote')
+  // Two lines, whatever the values: the panel doesn't jump while the pointer moves.
+  const height = (await readout.boundingBox())!.height
+  await page.mouse.move(box.x + 4, box.y + box.height - 4)
+  await expect(readout).toHaveAttribute('title', 'weight 0, distance 0: turns on express')
+  expect((await readout.boundingBox())!.height).toBe(height)
+  await page.mouse.move(box.x + box.width - 4, box.y + 4)
+  await expect(output(page)).toContainText('0 kg over 0 km: 8')
+  // Keys move the point a step (Shift: ten).
+  await pad.focus()
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowUp')
+  await expect(output(page)).toContainText('4 kg over 40 km: 24')
+
+  // Typed values too; a reset goes back to the default.
+  await vars.getByRole('spinbutton', { name: 'weight' }).fill('12')
+  await vars.getByRole('spinbutton', { name: 'distance' }).fill('300')
+  await expect(output(page)).toContainText('12 kg over 300 km: 36')
+  await vars.getByRole('button', { name: 'Reset weight to its default' }).click()
+  await expect(output(page)).toContainText('10 kg over 300 km: 33')
+})
+
+test('a layer given a condition in the stack reads a variable listed under it', async ({ page }) => {
+  await openEditor(page)
+  await run(page)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+  await layerCard(page, 'debug').click()
+  await page.getByRole('button', { name: 'Add a condition to debug' }).click()
+  await page.getByRole('textbox', { name: 'Condition of debug' }).fill('env == "dev"')
+  await page.keyboard.press('Enter')
+  // env starts at "dev": the condition holds.
+  await expect(layerCard(page, 'debug')).toContainText('Active: the condition holds')
+  const vars = page.getByRole('group', { name: 'Condition variables' })
+  const env = vars.getByRole('textbox', { name: 'env' })
+  await expect(env).toHaveValue('dev')
+  await env.fill('prod')
+  await expect(layerCard(page, 'debug')).toContainText('Off: the condition is false')
+  await expect(output(page)).not.toContainText('[INFO] factorial(5)')
+  await expect(output(page)).toContainText('⇒ 120')
+  await vars.getByRole('button', { name: 'env = "dev"' }).click()
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+
+  // A condition that fails says why.
+  const condition = page.getByRole('button', { name: 'Edit the condition of debug' })
+  await condition.click()
+  await page.getByRole('textbox', { name: 'Condition of debug' }).fill('env > 3')
+  await page.keyboard.press('Enter')
+  await expect(layerCard(page, 'debug')).toContainText('Off: the condition fails')
+  await expect(output(page)).toContainText("error evaluating condition for layer 'debug'")
+
+  // Escape cancels an edit; an empty condition removes it.
+  await condition.click()
+  await page.getByRole('textbox', { name: 'Condition of debug' }).fill('false')
+  await page.keyboard.press('Escape')
+  await expect(condition).toHaveText('if env > 3')
+  await condition.click()
+  await page.getByRole('textbox', { name: 'Condition of debug' }).fill('')
+  await page.keyboard.press('Enter')
+  await expect(condition).toHaveCount(0)
+  await expect(vars).toHaveCount(0)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+})
+
 test('the resolution panel shows which layer answers each call', async ({ page }) => {
   await openEditor(page)
   const panel = page.getByText('Who answers each call?').locator('..')
@@ -85,6 +213,65 @@ test('typing a mistake shows a live diagnostic before running', async ({ page })
 
   await expect.poll(() => markers(page)).toContainEqual(expect.stringContaining("undefined name 'factorail'"))
   await expect(page.getByText('1 error', { exact: true })).toBeVisible()
+})
+
+/** The code shown in the editor. */
+function editorCode(page: Page) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return page.evaluate(() => (window as any).monaco.editor.getEditors()[0].getModel().getValue() as string)
+}
+
+/** Screen point inside the character at line:column of the shown buffer. */
+function charPoint(page: Page, line: number, column: number) {
+  return page.evaluate(
+    ([lineNumber, column]) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const editor = (window as any).monaco.editor.getEditors()[0]
+      const pos = editor.getScrolledVisiblePosition({ lineNumber, column })
+      const box = editor.getDomNode().getBoundingClientRect()
+      return { x: box.left + pos.left + 3, y: box.top + pos.top + pos.height / 2 }
+    },
+    [line, column],
+  )
+}
+
+test('Alt-dragging a number changes it and re-runs the program as it changes', async ({ page }) => {
+  await openEditor(page)
+  await page.getByText('Main Expression').click()
+  await setCode(page, 'factorial(5) # not 5')
+  await run(page)
+  await expect(output(page)).toContainText('⇒ 120')
+
+  // 5 px per step: drag 10 px right → 7, the output follows before the release.
+  const five = await charPoint(page, 1, 11)
+  await page.keyboard.down('Alt')
+  await page.mouse.move(five.x, five.y)
+  await page.mouse.down()
+  await page.mouse.move(five.x + 10, five.y, { steps: 4 })
+  await expect.poll(() => editorCode(page)).toBe('factorial(7) # not 5')
+  await expect(output(page)).toContainText('⇒ 5040')
+  await page.mouse.move(five.x - 15, five.y, { steps: 4 })
+  await expect.poll(() => editorCode(page)).toBe('factorial(2) # not 5')
+  await expect(output(page)).toContainText('⇒ 2')
+  await page.mouse.move(five.x + 30, five.y, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(() => editorCode(page)).toBe('factorial(11) # not 5')
+  await expect(output(page)).toContainText('⇒ 39916800')
+
+  // A digit in a comment is not a number literal.
+  const inComment = await charPoint(page, 1, 20)
+  await page.mouse.move(inComment.x, inComment.y)
+  await page.mouse.down()
+  await page.mouse.move(inComment.x + 30, inComment.y, { steps: 4 })
+  await page.mouse.up()
+  await page.keyboard.up('Alt')
+  expect(await editorCode(page)).toBe('factorial(11) # not 5')
+
+  // The whole drag is one undo step. (Monaco's command, not a shortcut: its
+  // keybindings follow the user agent, which says Windows, not the real OS.)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await page.evaluate(() => (window as any).monaco.editor.getEditors()[0].trigger('test', 'undo', null))
+  await expect.poll(() => editorCode(page)).toBe('factorial(5) # not 5')
 })
 
 test('runtime errors point at the layer and line, and clicking one jumps there', async ({ page }) => {
@@ -162,6 +349,48 @@ test('toggling a layer re-renders a running app and keeps its state', async ({ p
   await page.getByRole('button', { name: 'Restart' }).click()
   await expect(output(page)).toContainText('5! = 120')
   await expect(messages(page).locator('li')).toHaveCount(1)
+})
+
+test('an xy_pad sends both numbers in one message, one history entry per drag', async ({ page }) => {
+  await openEditor(page)
+  await openExample(page, /^Rectangle/)
+  await run(page)
+  const pad = page.getByRole('slider', { name: 'Size' })
+  await expect(pad).toHaveAttribute('aria-valuetext', 'width 4, height 3')
+
+  // Both ranges are 1..10; the pad keeps a 10 px margin so the ends can be reached.
+  const box = (await pad.boundingBox())!
+  const at = (w: number, h: number) => [box.x + 10 + ((box.width - 20) * (w - 1)) / 9, box.y + box.height - 10 - ((box.height - 20) * (h - 1)) / 9] as const
+  await page.mouse.move(...at(4, 3))
+  await page.mouse.down()
+  await page.mouse.move(...at(7, 5), { steps: 6 })
+  await expect(output(page)).toContainText('7 × 5: area 35, perimeter 24') // update ran, before the release
+  await page.mouse.move(...at(8, 2), { steps: 6 })
+  await page.mouse.up()
+  await expect(model(page)).toHaveText('{area: 16, height: 2, perimeter: 20, width: 8}')
+  await expect(messages(page).locator('li')).toHaveCount(2)
+  await expect(messages(page).locator('li').nth(1)).toHaveText('{size: {x: 8, y: 2}}')
+
+  // Arrow keys move one step; a run of presses is one entry.
+  await pad.press('ArrowUp')
+  await pad.press('ArrowUp')
+  await expect(model(page)).toHaveText('{area: 32, height: 4, perimeter: 24, width: 8}')
+  await expect(messages(page).locator('li')).toHaveCount(3)
+
+  // The square layer keeps the sides equal: the point shows the model, a ring the pointer.
+  await layerCard(page, 'square').locator('button[title="Enable layer"]').click()
+  await page.mouse.move(...at(8, 4))
+  await page.mouse.down()
+  await page.mouse.move(...at(6, 9), { steps: 6 })
+  await expect(model(page)).toHaveText('{area: 36, height: 6, perimeter: 24, width: 6}')
+  await expect(pad).toHaveAttribute('aria-valuetext', 'width 6, height 6')
+  await expect(pad.locator('[data-pointer]')).toHaveCount(1)
+  await page.mouse.up()
+  await expect(pad.locator('[data-pointer]')).toHaveCount(0)
+  await expect(messages(page).locator('li').nth(3)).toHaveText('{size: {x: 6, y: 9}}')
+
+  await messages(page).getByText('init').click()
+  await expect(pad).toHaveAttribute('aria-valuetext', 'width 4, height 3')
 })
 
 test('the fallback example loads its blend mode and impure layer, and runs', async ({ page }) => {
@@ -255,6 +484,219 @@ test('the program graph previews and changes how a function blends', async ({ pa
   await expect(page.getByText('previewing blend mode')).toHaveCount(0)
   await expect(totalMode).toHaveText('total: override ▾')
   await expect(page.getByLabel('blend mode for total')).toHaveValue('override')
+})
+
+test('turning the blend dial compares the modes and applies one on release', async ({ page }) => {
+  await openEditor(page)
+  await openExample(page, /Per-function blend modes/)
+  await run(page)
+  await expect(output(page)).toContainText('⇒ [37.5, "cached", "computed:other"]')
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  const dial = page.getByRole('slider', { name: 'blend mode dial of total' })
+  const chip = page.getByRole('button', { name: 'blend mode of total' })
+  await expect(dial).toHaveAttribute('aria-valuetext', 'chain')
+
+  // Press and move toward fallback (lower right): the dial shows what each mode returns.
+  const c = await center(dial)
+  await page.mouse.move(c.x, c.y)
+  await page.mouse.down()
+  await page.mouse.move(c.x + 40, c.y + 40, { steps: 6 })
+  const mode = (name: string) => page.locator(`[data-mode="${name}"]`)
+  await expect(mode('chain')).toContainText('⇒ [37.5, "cached", "computed:other"]')
+  await expect(mode('fallback')).toContainText('⇒ [30, "cached", "computed:other"]')
+  await expect(mode('override')).toContainText('✕ operator * needs two numbers')
+  await expect(page.getByText('previewing blend mode: release to apply')).toBeVisible()
+  await page.mouse.up()
+  await expect(dial).toHaveAttribute('aria-valuetext', 'fallback')
+  await expect(chip).toHaveText('total: fallback ▾')
+  await expect(output(page)).toContainText('⇒ [30, "cached", "computed:other"]')
+
+  // Esc during a turn changes nothing.
+  await page.mouse.move(c.x, c.y)
+  await page.mouse.down()
+  await page.mouse.move(c.x - 40, c.y + 40, { steps: 6 })
+  await expect(mode('override')).toHaveCSS('border-color', 'rgb(0, 216, 255)')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(dial).toHaveAttribute('aria-valuetext', 'fallback')
+
+  // Arrow keys turn it a detent at a time; double-click goes back to the stack's mode.
+  await page.keyboard.press('ArrowLeft')
+  await expect(chip).toHaveText('total: collect ▾')
+  await dial.dblclick()
+  await expect(dial).toHaveAttribute('aria-valuetext', 'override')
+  await expect(page.getByLabel('blend mode for total')).toHaveValue('')
+})
+
+/** Screen point on a patch cord of the program graph, `at` along its length (cords are curves). */
+function cordPoint(page: Page, id: string, at = 0.5) {
+  return page.locator(`[data-cord="${id}"]`).evaluate((path: SVGPathElement, at) => {
+    const p = path.getPointAtLength(path.getTotalLength() * at)
+    const m = path.getScreenCTM()!
+    return { x: p.x * m.a + m.e, y: p.y * m.d + m.f }
+  }, at)
+}
+
+async function center(locator: Locator) {
+  const box = (await locator.boundingBox())!
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+
+test('dragging a patch cord re-plugs the call in the code, and undo puts it back', async ({ page }) => {
+  await openEditor(page)
+  await run(page)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  await page.getByText('Main Expression').click() // the (hidden) editor shows main
+
+  // main calls factorial, which debug answers: plug the cord into core's definition.
+  const start = await cordPoint(page, 'main->debug.factorial', 0.4)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  const target = await center(page.getByRole('button', { name: 'core.factorial', exact: true }))
+  await page.mouse.move(target.x, target.y, { steps: 8 })
+  await expect(page.getByText("core's definition, whatever the layers above define")).toBeVisible()
+  await page.mouse.up()
+
+  await expect(page.getByText('✓ main: factorial → core.factorial')).toBeVisible()
+  await expect.poll(() => editorCode(page)).toMatch(/\ncore\.factorial\(5\)$/)
+  // It re-ran: debug only sees the recursive calls now.
+  await expect(output(page)).not.toContainText('[INFO] factorial(5)')
+  await expect(output(page)).toContainText('[INFO] factorial(4)')
+  await expect(output(page)).toContainText('⇒ 120')
+
+  await page.getByRole('button', { name: 'undo', exact: true }).click()
+  await expect.poll(() => editorCode(page)).toMatch(/\nfactorial\(5\)$/)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+  await expect(page.getByRole('button', { name: 'undo', exact: true })).toHaveCount(0)
+})
+
+test('a node radial menu wraps a definition in a layer, hides a layer, and works by flick and keys', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }) // nodes move at once when the layout changes
+  await openEditor(page)
+  await run(page)
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+  await page.getByRole('button', { name: 'Program graph' }).click()
+  const node = (name: string) => page.getByRole('button', { name, exact: true })
+  const menu = (name: string) => page.getByRole('menu', { name: `${name} actions` })
+  const action = (name: string, label: string) => menu(name).getByRole('menuitem', { name: label, exact: true })
+
+  // Right-click, then click an action: wrap debug.factorial, the definition that answers factorial.
+  await node('debug.factorial').click({ button: 'right' })
+  await action('debug.factorial', 'wrap in a layer').hover()
+  await expect(menu('debug.factorial').getByRole('status')).toContainText('add a layer above debug')
+  await action('debug.factorial', 'wrap in a layer').click()
+  await expect(menu('debug.factorial')).toHaveCount(0)
+  await expect(page.getByText('✓ wrapped debug.factorial in wrap_factorial')).toBeVisible()
+  await expect(node('wrap_factorial.factorial')).toBeVisible()
+  await expect(layerCard(page, 'wrap_factorial')).toContainText('impure') // it calls debug, an impure layer
+  await expect(output(page)).toContainText('⇒ 120')
+  await expect(output(page)).toContainText('[INFO] factorial(5)') // it does the same until edited
+  await page.getByRole('button', { name: 'undo', exact: true }).click()
+  await expect(node('wrap_factorial.factorial')).toHaveCount(0)
+  await expect(layerCard(page, 'wrap_factorial')).toHaveCount(0)
+
+  // An action that doesn't apply stays in place and says why; Esc closes the menu only.
+  await node('core.factorial').click() // focus
+  await node('core.factorial').click({ button: 'right' })
+  await expect(action('core.factorial', 'wrap in a layer')).toHaveAttribute('aria-disabled', 'true')
+  await action('core.factorial', 'wrap in a layer').hover()
+  await expect(menu('core.factorial').getByRole('status')).toContainText('debug.factorial answers calls to factorial: wrap that one')
+  await action('core.factorial', 'wrap in a layer').click({ force: true }) // aria-disabled: Playwright would wait for it
+  await expect(menu('core.factorial')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu('core.factorial')).toHaveCount(0)
+  await expect(node('core.factorial')).toHaveAttribute('aria-pressed', 'true') // still focused
+
+  // Flick: press the right button, move toward an action (up-left: hide row) and release.
+  const box = (await node('debug.factorial').boundingBox())!
+  const c = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await page.mouse.move(c.x, c.y)
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.move(c.x - 70, c.y - 40, { steps: 4 })
+  await page.mouse.up({ button: 'right' })
+  await expect(page.getByRole('button', { name: 'debug', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('button', { name: 'debug', exact: true }).click() // show the row again
+
+  // Hide the layer itself: the program re-runs without it; undo turns it back on.
+  await node('debug.factorial').click({ button: 'right' })
+  await action('debug.factorial', 'hide debug').click()
+  await expect(page.getByText('✓ hid debug')).toBeVisible()
+  await expect(output(page)).not.toContainText('[INFO] factorial(5)')
+  await expect(output(page)).toContainText('⇒ 120')
+  await page.getByRole('button', { name: 'undo', exact: true }).click()
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+
+  // Blend mode opens the column's mode menu, with each mode's result.
+  await node('debug.factorial').click({ button: 'right' })
+  await action('debug.factorial', 'blend mode').click()
+  await expect(page.getByRole('menuitem', { name: /^Chain/ })).toContainText(/[⇒✕] /)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menuitem', { name: /^Chain/ })).toHaveCount(0)
+
+  // Keys: Shift+F10 opens it on the focused node, arrows go around, Enter chooses.
+  await node('core.factorial').focus()
+  await page.keyboard.press('Shift+F10')
+  await expect(action('core.factorial', 'unfocus')).toBeFocused() // it is focused since the Esc check
+  await page.keyboard.press('ArrowRight')
+  await expect(action('core.factorial', 'open code')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Program graph' })).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => editorCode(page)).toContain(CORE_FACTORIAL) // core's code, not debug's
+})
+
+test('a patch cord with nowhere to go says how to give it somewhere', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }) // nodes move at once when the layout changes
+  await openEditor(page)
+  await openExample(page, /^Factorial with pattern matching/)
+  await page.getByRole('button', { name: 'Program graph' }).click()
+
+  // Only core defines factorial, and no layer above it is active.
+  const start = await cordPoint(page, 'main->core.factorial')
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(start.x + 40, start.y + 60, { steps: 5 })
+  await expect(page.getByText(/^Only core defines factorial: .* Enable a layer above core/)).toBeVisible()
+  await page.mouse.up()
+  await expect(page.getByText(/^✓/)).toHaveCount(0)
+
+  // Enable debug and use its socket: now the cord has two definitions to choose from.
+  await layerCard(page, 'debug').locator('button[title="Enable layer"]').click()
+  await page.getByRole('button', { name: 'add debug.factorial' }).click()
+  await expect(page.getByText('✓ added debug.factorial')).toBeVisible()
+  const from = await cordPoint(page, 'main->debug.factorial', 0.4)
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  const target = await center(page.getByRole('button', { name: 'core.factorial', exact: true }))
+  await page.mouse.move(target.x, target.y, { steps: 8 })
+  await page.mouse.up()
+  await expect(page.getByText('✓ main: factorial → core.factorial')).toBeVisible()
+})
+
+test('clicking a patch cord offers where to plug it, and an empty socket adds a definition', async ({ page }) => {
+  await openEditor(page)
+  await run(page)
+  await page.getByRole('button', { name: 'Program graph' }).click()
+
+  // core.factorial recurses through the stack, so debug logs every step: keep the recursion in core.
+  const cord = await cordPoint(page, 'core.factorial->debug.factorial')
+  await page.mouse.click(cord.x, cord.y)
+  const menu = page.getByRole('menu', { name: 'Re-patch' })
+  await expect(menu).toContainText('core.factorial → factorial() · re-patch to')
+  await menu.getByRole('menuitem', { name: /^core\.factorial .*it would call itself/ }).click()
+  await expect(page.getByText('✓ core.factorial: factorial → core.factorial')).toBeVisible()
+  await expect(output(page)).not.toContainText('[INFO] factorial(4)')
+  await expect(output(page)).toContainText('[INFO] factorial(5)')
+  await expect(output(page)).toContainText('⇒ 120')
+  await layerCard(page, 'core').click()
+  await expect.poll(() => editorCode(page)).toContain('n * core.factorial(n - 1)')
+
+  // debug doesn't define page(): its socket in the page column adds a pass-through to ui's.
+  await page.getByRole('button', { name: 'add debug.page' }).click()
+  await expect(page.getByRole('button', { name: 'debug.page', exact: true })).toBeVisible()
+  await expect(page.getByText('✓ added debug.page')).toBeVisible()
+  await layerCard(page, 'debug').click()
+  await expect.poll(() => editorCode(page)).toContain('\n\nfn page(model) = ui.page(model)\n')
 })
 
 test('the calculator app computes from key messages', async ({ page }) => {

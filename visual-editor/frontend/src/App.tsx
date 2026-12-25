@@ -34,14 +34,30 @@ import ResolutionPanel from './components/ResolutionPanel'
 import ProgramGraph from './components/ProgramGraph'
 import HelpDialog from './components/HelpDialog'
 import MenuTooltip from './components/MenuTooltip'
-import { describeProgram, runProgram, splitLayerFile } from './wasm/layerWasm'
-import { buildProgram, describeLocation, locateIssue, normalizeOrder, projectFromSplit, serializeProject, type Program } from './program'
+import ConditionVariables, { type VarsChange } from './components/ConditionVariables'
+import { describeProgram, runProgram, splitLayerFile, type Vars } from './wasm/layerWasm'
+import { buildProgram, conditionNames, describeLocation, locateIssue, normalizeOrder, projectFromSplit, serializeProject, type Program } from './program'
 import { loadWorkspace, saveWorkspace } from './storage'
+import type { ScrubPhase } from './language/numberScrub'
+import { addDefinition, passThrough, repatchReference, wrapInLayer, type Code } from './repatch'
+import { LiveRuns, SLOW_LIVE_RUN_MS } from './liveRuns'
+import type { PadDrag } from './components/XYPad'
 import { EXAMPLES } from './examples'
 import { DEFAULT_LAYERS, DEFAULT_MAIN } from './defaults'
-import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep, type BlendMode, type BlendSettings, type Description, type Layer, type LayerId, type LocatedIssue, type RunResult } from './types'
+import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep, type BlendMode, type BlendSettings, type ConditionState, type ConditionVariable, type Description, type Layer, type LayerId, type LocatedIssue, type PreviewOutcome, type Reference, type RunResult } from './types'
 
 const saved = loadWorkspace()
+
+const GRAPH_OUTDATED = 'The program changed since the graph was drawn: try again in a moment.'
+
+/** Hovering a layer's eye this long previews its toggle (passing over the eyes doesn't). */
+const PREVIEW_DELAY_MS = 120
+
+/** What re-runs the program by itself when it changes: the stack's structure. */
+const structureOf = (layers: Layer[], blend: BlendSettings) => JSON.stringify([layers.map(l => [l.id, l.enabled, l.impure ?? false, l.condition ?? '']), blend])
+
+/** The value a condition variable starts at (as the interpreter's ConditionVar.Default). */
+const defaultOf = (v: ConditionVariable) => v.values[0] ?? true
 
 /** ", blend: chain, 2 per-function modes" for status messages. */
 function describeBlend(blend: BlendSettings): string {
@@ -58,10 +74,16 @@ function App() {
   const [mainCode, setMainCode] = useState(saved?.mainCode ?? DEFAULT_MAIN)
   const [blend, setBlend] = useState<BlendSettings>(saved?.blend ?? DEFAULT_BLEND)
   const [projectName, setProjectName] = useState(saved?.projectName ?? '')
+  // The condition variables set (the CLI's -D); the others are at their default.
+  const [vars, setVars] = useState<Vars>(saved?.vars ?? {})
+  const [variables, setVariables] = useState<ConditionVariable[]>([])
+  const [conditionStates, setConditionStates] = useState<ConditionState[]>([])
   const [selectedLayerId, setSelectedLayerId] = useState<LayerId>('core')
 
   const [output, setOutput] = useState<OutputState>(IDLE_OUTPUT)
   const [description, setDescription] = useState<Description | null>(null)
+  // The program source the description was made from: its positions are only valid for that source.
+  const [describedSource, setDescribedSource] = useState('')
   const [liveIssues, setLiveIssues] = useState<LocatedIssue[]>([])
   const [runIssues, setRunIssues] = useState<{ source: string; issues: LocatedIssue[] }>({ source: '', issues: [] })
 
@@ -83,45 +105,72 @@ function App() {
 
   // The program as it would run right now (enabled layers only).
   const program: Program = useMemo(() => buildProgram(layers, mainCode, blend), [layers, mainCode, blend])
+  // The variables its conditions read, as set (a key keeps them the same object while they are).
+  const conditionNamesNow = conditionNames(layers)
+  const varsKey = JSON.stringify(Object.fromEntries(Object.entries(vars).filter(([name]) => conditionNamesNow.has(name))))
+  const conditionVars = useMemo(() => JSON.parse(varsKey) as Vars, [varsKey])
+  const conditionVarsRef = useRef(conditionVars)
+  conditionVarsRef.current = conditionVars
 
   // ── Persistence ────────────────────────────────────────────────────────────
   useEffect(() => {
-    const t = setTimeout(() => saveWorkspace({ layers, mainCode, blend, projectName }), 300)
+    const t = setTimeout(() => saveWorkspace({ layers, mainCode, blend, projectName, vars }), 300)
     return () => clearTimeout(t)
-  }, [layers, mainCode, blend, projectName])
+  }, [layers, mainCode, blend, projectName, vars])
 
   useEffect(() => {
     document.title = projectName ? `${projectName} — Layer` : 'Layer Visual Editor'
   }, [projectName])
 
   // ── Live diagnostics + resolution view (debounced while typing) ───────────
+  // A change of variables only (the condition pad) is described sooner.
+  const lastDescribed = useRef<Program | null>(null)
   useEffect(() => {
     let cancelled = false
+    const delay = lastDescribed.current === program ? 50 : 350
+    lastDescribed.current = program
     const t = setTimeout(async () => {
-      const res = await describeProgram(program.source)
+      const res = await describeProgram(program.source, conditionVars)
       if (cancelled) return
       setLiveIssues(res.errors.map(e => locateIssue(e, program)))
       setDescription(res.success && res.description ? res.description : null)
-    }, 350)
+      setDescribedSource(program.source)
+      // A syntax error says nothing about the conditions: keep the last ones.
+      if (!res.errors.some(e => e.kind === 'lexer' || e.kind === 'parser')) {
+        setVariables(res.variables ?? [])
+        setConditionStates(res.conditions ?? [])
+      }
+    }, delay)
     return () => {
       cancelled = true
       clearTimeout(t)
     }
-  }, [program])
+  }, [program, conditionVars])
+
+  // Hovering a layer's eye previews the program with that layer toggled.
+  const [layerPreview, setLayerPreview] = useState<string | null>(null)
+  const previewTimer = useRef<number | undefined>(undefined)
+  const handleTogglePreview = (id: string | null) => {
+    window.clearTimeout(previewTimer.current)
+    if (id === null) setLayerPreview(null)
+    else previewTimer.current = window.setTimeout(() => setLayerPreview(id), PREVIEW_DELAY_MS)
+  }
+  const previewedLayer = layerPreview ? layers.find(l => l.id === layerPreview) : undefined
+  const previewLayers = useMemo(() => (layerPreview ? layers.map(l => (l.id === layerPreview ? { ...l, enabled: !l.enabled } : l)) : null), [layerPreview, layers])
 
   useEffect(() => {
-    if (!blendPreview) {
+    if (!blendPreview && !previewLayers) {
       setPreviewDescription(null)
       return
     }
     let cancelled = false
-    void describeProgram(buildProgram(layers, mainCode, blendPreview).source).then(res => {
+    void describeProgram(buildProgram(previewLayers ?? layers, mainCode, blendPreview ?? blend).source, conditionVars).then(res => {
       if (!cancelled) setPreviewDescription(res.success && res.description ? res.description : null)
     })
     return () => {
       cancelled = true
     }
-  }, [blendPreview, layers, mainCode])
+  }, [blendPreview, previewLayers, layers, mainCode, blend, conditionVars])
 
   // Runtime errors only stay on screen while the program is unchanged.
   const issues = useMemo(() => {
@@ -162,64 +211,173 @@ function App() {
     setOutput({ status: 'done', success: res.success, result: res.result, kind: res.kind, logs: res.logs, errors: located })
   }
 
-  const run = (fresh: boolean) =>
-    enqueue(async () => {
-      hasRun.current = true
-      const prog = programRef.current
-      const session = sessionRef.current
-      const current = !fresh && session ? session.steps[session.index] : undefined
-      setOutput(prev => ({ ...prev, status: 'running', notice: undefined }))
-      const res = await runProgram(prog.source, current ? { model: current.model } : undefined)
-      if (res.success && res.kind === 'app') {
-        const step: AppStep = { msg: current?.msg, model: res.model, modelText: res.modelText ?? '', view: res.result }
-        if (session && current) {
-          const steps = [...session.steps]
-          steps[session.index] = step
-          setAppSession({ steps, index: session.index })
-        } else {
-          setAppSession({ steps: [step], index: 0 })
-        }
-      } else if (res.success) {
-        setAppSession(null)
+  // Whether the last run was slow: previews (hovering a layer's eye) then
+  // don't run the program, which runs on the main thread.
+  const lastRunSlow = useRef(false)
+  const timedRun = async (...args: Parameters<typeof runProgram>) => {
+    const started = performance.now()
+    const res = await runProgram(...args)
+    lastRunSlow.current = performance.now() - started > SLOW_LIVE_RUN_MS
+    return res
+  }
+
+  // Run the latest program now (callers queue it with enqueue).
+  const runNow = async (fresh: boolean) => {
+    hasRun.current = true
+    const prog = programRef.current
+    const session = sessionRef.current
+    const current = !fresh && session ? session.steps[session.index] : undefined
+    setOutput(prev => ({ ...prev, status: 'running', notice: undefined }))
+    const res = await timedRun(prog.source, { ...(current ? { model: current.model } : {}), vars: conditionVarsRef.current })
+    if (res.success && res.kind === 'app') {
+      const step: AppStep = { msg: current?.msg, model: res.model, modelText: res.modelText ?? '', view: res.result }
+      if (session && current) {
+        const steps = [...session.steps]
+        steps[session.index] = step
+        setAppSession({ steps, index: session.index })
+      } else {
+        setAppSession({ steps: [step], index: 0 })
       }
-      // On failure a running app keeps its last good view on screen.
-      showRun(res, prog)
-    })
+    } else if (res.success) {
+      setAppSession(null)
+    }
+    // On failure a running app keeps its last good view on screen.
+    showRun(res, prog)
+  }
+
+  const run = (fresh: boolean) => enqueue(() => runNow(fresh))
 
   const handleRun = () => run(false)
   const handleRestart = () => run(true)
 
-  const handleMessage = (msg: unknown, group?: string) =>
-    enqueue(async () => {
-      const session = sessionRef.current
-      if (!session) return
-      const prog = programRef.current
-      const current = session.steps[session.index]
-      const res = await runProgram(prog.source, { model: current.model, messages: [msg] })
-      const located = res.errors.map(e => locateIssue(e, prog))
-      if (res.success && res.kind === 'app') {
-        const step: AppStep = { msg, model: res.model, modelText: res.modelText ?? '', view: res.result, group }
-        const kept = session.steps.slice(0, session.index + 1)
-        // Keystrokes in one input extend the same history entry.
-        const merge = group !== undefined && current.group === group
-        const steps = merge ? [...kept.slice(0, -1), step] : [...kept, step]
-        setAppSession({ steps, index: steps.length - 1 })
-      } else {
-        setRunIssues({ source: prog.source, issues: located })
-      }
-      setOutput(prev => ({ ...prev, status: 'done', success: res.success, errors: located, logs: [...prev.logs, ...res.logs] }))
-    })
+  // Send a message to the running app. Messages of one group (keystrokes in
+  // an input, one drag on an xy_pad) share a history entry.
+  const stepApp = async (msg: unknown, group?: string) => {
+    const session = sessionRef.current
+    if (!session) return
+    const prog = programRef.current
+    const current = session.steps[session.index]
+    const res = await timedRun(prog.source, { model: current.model, messages: [msg], vars: conditionVarsRef.current })
+    const located = res.errors.map(e => locateIssue(e, prog))
+    if (res.success && res.kind === 'app') {
+      const step: AppStep = { msg, model: res.model, modelText: res.modelText ?? '', view: res.result, group }
+      const kept = session.steps.slice(0, session.index + 1)
+      const merge = group !== undefined && current.group === group
+      const steps = merge ? [...kept.slice(0, -1), step] : [...kept, step]
+      setAppSession({ steps, index: steps.length - 1 })
+    } else {
+      setRunIssues({ source: prog.source, issues: located })
+    }
+    setOutput(prev => ({ ...prev, status: 'done', success: res.success, errors: located, logs: [...prev.logs, ...res.logs] }))
+  }
+  const stepAppRef = useRef(stepApp)
+  stepAppRef.current = stepApp
+  const runNowRef = useRef(runNow)
+  runNowRef.current = runNow
+
+  const handleMessage = (msg: unknown, group?: string) => enqueue(() => stepApp(msg, group))
 
   const handleTimeTravel = (index: number) => {
     const session = sessionRef.current
     if (session) setAppSession({ ...session, index })
   }
 
+  // The output with the previewed layer toggled: a preview run (no lasting
+  // effects), for an app its view with the current model. Only once the
+  // program has run (there is an output to compare with), and not after a
+  // slow run.
+  const [previewOutput, setPreviewOutput] = useState<{ output: OutputState; view?: string } | 'slow' | null>(null)
+  useEffect(() => {
+    setPreviewOutput(null)
+    if (!previewLayers || !hasRun.current) return
+    if (lastRunSlow.current) {
+      setPreviewOutput('slow')
+      return
+    }
+    let cancelled = false
+    const prog = buildProgram(previewLayers, mainCode, blend)
+    const session = sessionRef.current
+    const current = session?.steps[session.index]
+    void timedRun(prog.source, { ...(current ? { model: current.model } : {}), preview: true, vars: conditionVars }).then(res => {
+      if (cancelled) return
+      const errors = res.errors.map(e => locateIssue(e, prog))
+      setPreviewOutput({
+        output: { status: 'done', success: res.success, result: res.result, kind: res.kind, logs: res.logs, errors },
+        view: res.success && res.kind === 'app' ? res.result : undefined,
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [previewLayers, mainCode, blend, conditionVars])
+
+  // Scrubbing a number in the code (⌥/Alt + drag) re-runs the program as the
+  // number changes (see LiveRuns: one waiting run at most, none while slow).
+  const [scrubRuns] = useState(() => new LiveRuns(task => enqueue(task), () => runNowRef.current(false)))
+  const [scrubTick, setScrubTick] = useState(0)
+  const handleScrub = (phase: ScrubPhase) => {
+    if (phase === 'start') return scrubRuns.start()
+    if (phase === 'step') scrubRuns.mark()
+    else scrubRuns.stop()
+    setScrubTick(t => t + 1) // run once the edit has re-rendered (programRef is then current)
+  }
+  useEffect(() => scrubRuns.request(), [scrubTick, scrubRuns])
+
+  // A dragged xy_pad sends its position as it moves. Positions are absolute,
+  // so only the latest one waits to be sent: a slow program skips some, and
+  // after a slow run the rest wait for the release (LiveRuns). The last
+  // position is always sent.
+  const padMessage = useRef<{ msg: unknown; group: string } | null>(null)
+  const [padRuns] = useState(
+    () =>
+      new LiveRuns(
+        task => enqueue(task),
+        async () => {
+          const pending = padMessage.current
+          padMessage.current = null
+          if (pending) await stepAppRef.current(pending.msg, pending.group)
+        },
+      ),
+  )
+  const handlePadDrag = ({ phase, msg, group }: PadDrag) => {
+    if (phase === 'start') padRuns.start()
+    if (msg !== undefined) {
+      padMessage.current = { msg, group }
+      padRuns.mark()
+    }
+    if (phase === 'end') padRuns.stop()
+    padRuns.request()
+  }
+
+  // Setting a condition variable re-runs the program (once it has run), live
+  // while the condition pad is dragged (LiveRuns).
+  const [varRuns] = useState(() => new LiveRuns(task => enqueue(task), () => (hasRun.current ? runNowRef.current(false) : Promise.resolve())))
+  const [varTick, setVarTick] = useState(0)
+  const handleVarsChange = ({ values, drag }: VarsChange) => {
+    if (drag === 'start') varRuns.start()
+    if (Object.keys(values).length > 0) {
+      setVars(prev => {
+        const next = { ...prev }
+        for (const [name, value] of Object.entries(values)) {
+          if (value === undefined) delete next[name]
+          else next[name] = value
+        }
+        return next
+      })
+      varRuns.mark()
+    }
+    if (drag === 'end') varRuns.stop()
+    setVarTick(t => t + 1) // run once the change has rendered (conditionVarsRef is then current)
+  }
+  useEffect(() => varRuns.request(), [varTick, varRuns])
+  // The variables as set right now (the last description may be a moment older).
+  const shownVariables = variables.map(v => (v.name in vars ? { ...v, value: vars[v.name], default: false } : v.default ? v : { ...v, value: defaultOf(v), default: true }))
+
   // Re-run automatically when the stack's structure changes (toggle,
-  // reorder, purity, blend mode) — the core interaction of the editor.
+  // reorder, purity, condition, blend mode) — the core interaction of the editor.
   const runRef = useRef(handleRun)
   runRef.current = handleRun
-  const structureKey = JSON.stringify([layers.map(l => [l.id, l.enabled, l.impure ?? false]), blend])
+  const structureKey = structureOf(layers, blend)
   useEffect(() => {
     if (hasRun.current) void runRef.current()
   }, [structureKey])
@@ -249,6 +407,62 @@ function App() {
   const openProgramPosition = (line: number, column: number) =>
     handleIssueClick(locateIssue({ kind: 'check', line, column, message: '' }, program))
 
+  // Edits made from the graph (re-patching a cord, adding a definition).
+  // The last one can be undone while the code is still as it left it.
+  const [graphEdit, setGraphEdit] = useState<{ label: string; before: Code; after: Code } | null>(null)
+  const [editRunTick, setEditRunTick] = useState(0)
+  useEffect(() => {
+    if (editRunTick && hasRun.current) void runRef.current()
+  }, [editRunTick])
+  const applyCode = (code: Code) => {
+    setLayers(code.layers)
+    setMainCode(code.mainCode)
+    // Re-run like a structural change, once the new program has rendered (a
+    // structural edit — a layer added or turned off — re-runs by itself).
+    if (structureOf(code.layers, blend) === structureKey) setEditRunTick(t => t + 1)
+  }
+  const applyGraphEdit = (label: string, outcome: ReturnType<typeof repatchReference>): string | null => {
+    if (!outcome.ok) return outcome.error
+    setGraphEdit({ label, before: { layers, mainCode }, after: outcome.code })
+    applyCode(outcome.code)
+    return null
+  }
+  const handleRepatch = (ref: Reference, to: string | null, label: string) =>
+    describedSource !== program.source ? GRAPH_OUTDATED : applyGraphEdit(label, repatchReference(program, { layers, mainCode }, ref, to))
+  const handleAddPassThrough = (layerName: string, name: string, params: string[], lower: string) => {
+    const layer = layers.find(l => l.enabled && l.name === layerName)
+    if (!layer) return 'That layer is not active any more.'
+    return applyGraphEdit(`added ${layerName}.${name}`, addDefinition({ layers, mainCode }, layer.id, passThrough(name, params, lower)))
+  }
+  const handleWrapInLayer = (layerName: string, name: string, params: string[]) => {
+    const layer = layers.find(l => l.enabled && l.name === layerName)
+    if (!layer) return 'That layer is not active any more.'
+    const outcome = wrapInLayer({ layers, mainCode }, layer.id, name, params)
+    return applyGraphEdit(`wrapped ${layerName}.${name} in ${outcome.layerName ?? 'a new layer'}`, outcome)
+  }
+  const handleHideLayer = (layerName: string) => {
+    const layer = layers.find(l => l.enabled && l.name === layerName)
+    if (!layer) return 'That layer is not active any more.'
+    if (layer.name === 'core') return 'core is always active.'
+    const code = { layers: layers.map(l => (l.id === layer.id ? { ...l, enabled: false } : l)), mainCode }
+    return applyGraphEdit(`hid ${layerName}`, { ok: true, code })
+  }
+  const undoable = graphEdit && graphEdit.after.layers === layers && graphEdit.after.mainCode === mainCode ? graphEdit : null
+  const undoGraphEdit = () => {
+    if (!undoable) return
+    setGraphEdit(null)
+    applyCode(undoable.before)
+  }
+
+  // What the program returns with other blend settings (the graph's blend
+  // dial and mode menu compare modes), without lasting effects.
+  const previewRun = async (preview: BlendSettings): Promise<PreviewOutcome> => {
+    const res = await runProgram(buildProgram(layers, mainCode, preview).source, { preview: true, vars: conditionVars })
+    if (!res.success) return { text: res.errors[0]?.message ?? 'error', error: true }
+    if (res.kind === 'value') return { text: res.result }
+    return { text: res.kind === 'app' ? 'an app' : res.kind === 'ui' ? 'a view' : 'no result' }
+  }
+
   const setFunctionMode = (name: string, mode: BlendMode | null) =>
     setBlend(prev => {
       const perFunction = { ...prev.perFunction }
@@ -276,6 +490,9 @@ function App() {
     setLayers(project.layers)
     setMainCode(project.mainCode)
     setBlend(project.blend)
+    setVars({})
+    setVariables([])
+    setConditionStates([])
     setProjectName(name)
     setSelectedLayerId(project.layers.find(l => l.enabled && l.name !== 'core')?.id ?? 'core')
     setRunIssues({ source: '', issues: [] })
@@ -308,6 +525,9 @@ function App() {
     setLayers(DEFAULT_LAYERS)
     setMainCode(DEFAULT_MAIN)
     setBlend(DEFAULT_BLEND)
+    setVars({})
+    setVariables([])
+    setConditionStates([])
     setProjectName('')
     setSelectedLayerId('core')
     setRunIssues({ source: '', issues: [] })
@@ -318,21 +538,31 @@ function App() {
 
   // ── Layout ─────────────────────────────────────────────────────────────────
   const editorTitle = selectedLayer ? selectedLayer.name : 'main'
+  const selectedCondition = selectedLayer?.enabled && selectedLayer.condition ? conditionStates.find(c => c.layer === selectedLayer.name) : undefined
   const editorBadge = selectedLayer
-    ? `${isLayerPure(selectedLayer) ? 'pure' : 'impure'} layer${selectedLayer.enabled ? '' : ' • hidden (not in @layers)'}`
+    ? `${isLayerPure(selectedLayer) ? 'pure' : 'impure'} layer${selectedLayer.enabled ? '' : ' • hidden (not in @layers)'}${selectedCondition && !selectedCondition.active ? ` • off: its condition ${selectedCondition.error ? 'fails' : 'is false'}` : ''}`
     : 'main expression — runs on top of the stack'
   const bufferId = selectedLayer ? selectedLayer.id : 'main'
   const bufferIssues = issues.filter(i => i.target === bufferId)
 
+  // While a layer's toggle is previewed, the output shows the preview run.
+  const preview = previewedLayer && previewOutput ? previewOutput : null
+  const previewApp = (session: AppSession, view: string): AppSession => ({ ...session, steps: session.steps.map((s, i) => (i === session.index ? { ...s, view } : s)) })
+  const shownOutput = preview && preview !== 'slow' ? preview.output : output
+  const shownApp = preview && preview !== 'slow' && preview.view !== undefined && appSession ? previewApp(appSession, preview.view) : appSession
+  const previewLabel = previewedLayer ? `${previewedLayer.enabled ? 'without' : 'with'} ${previewedLayer.name}` : null
+
   const outputConsole = (maximize?: () => void) => (
     <OutputConsole
-      output={output}
-      app={appSession}
+      output={shownOutput}
+      app={shownApp}
+      preview={preview && previewLabel ? { label: previewLabel, note: preview === 'slow' ? 'not run: the last run was slow · click the eye to apply' : undefined } : null}
       describeLocation={issue => describeLocation(issue, layers)}
       onIssueClick={handleIssueClick}
       onMessage={(msg, group) => void handleMessage(msg, group)}
       onTimeTravel={handleTimeTravel}
       onRestart={() => void handleRestart()}
+      onPadDrag={handlePadDrag}
       onMaximize={maximize}
     />
   )
@@ -456,27 +686,41 @@ function App() {
       <input type="file" ref={fileInputRef} accept=".layer" style={{ display: 'none' }} onChange={handleFileChange} />
 
       <Box sx={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
-        <Box sx={{ width: 240, flexShrink: 0, borderRight: 1, borderColor: 'divider', overflow: 'auto', bgcolor: 'background.paper' }}>
-          <LayerStack
+        <Box sx={{ width: 240, flexShrink: 0, borderRight: 1, borderColor: 'divider', bgcolor: 'background.paper', display: 'flex', flexDirection: 'column' }}>
+          <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+            <LayerStack
+              layers={layers}
+              selectedLayerId={selectedLayerId}
+              errorCounts={errorCounts}
+              onLayerSelect={setSelectedLayerId}
+              onLayerReorder={next => setLayers(normalizeOrder(next))}
+              onLayerToggle={id => updateLayer(id, l => ({ enabled: !l.enabled }))}
+              onTogglePreview={handleTogglePreview}
+              previewLayerId={previewedLayer ? previewedLayer.id : null}
+              conditionStates={Object.fromEntries(conditionStates.map(c => [c.layer, c]))}
+              onConditionChange={(id, condition) => updateLayer(id, () => ({ condition }))}
+              onLockToggle={id => id !== 'core' && updateLayer(id, l => ({ locked: !l.locked }))}
+              onPurityToggle={id => updateLayer(id, l => ({ impure: l.impure ? undefined : true }))}
+              onDeleteLayer={id => {
+                const layer = layers.find(l => l.id === id)
+                if (!layer || !window.confirm(`Delete layer "${layer.name}" and its code?`)) return
+                setLayers(prev => prev.filter(l => l.id !== id))
+                if (selectedLayerId === id) setSelectedLayerId('core')
+              }}
+              onAddLayer={data => {
+                const layer: Layer = { ...data, id: `custom_${data.name}_${Date.now()}` }
+                setLayers(prev => [layer, ...prev])
+                setSelectedLayerId(layer.id)
+              }}
+            />
+          </Box>
+          <ConditionVariables
+            variables={shownVariables}
+            conditions={conditionStates}
             layers={layers}
-            selectedLayerId={selectedLayerId}
-            errorCounts={errorCounts}
-            onLayerSelect={setSelectedLayerId}
-            onLayerReorder={next => setLayers(normalizeOrder(next))}
-            onLayerToggle={id => updateLayer(id, l => ({ enabled: !l.enabled }))}
-            onLockToggle={id => id !== 'core' && updateLayer(id, l => ({ locked: !l.locked }))}
-            onPurityToggle={id => updateLayer(id, l => ({ impure: l.impure ? undefined : true }))}
-            onDeleteLayer={id => {
-              const layer = layers.find(l => l.id === id)
-              if (!layer || !window.confirm(`Delete layer "${layer.name}" and its code?`)) return
-              setLayers(prev => prev.filter(l => l.id !== id))
-              if (selectedLayerId === id) setSelectedLayerId('core')
-            }}
-            onAddLayer={data => {
-              const layer: Layer = { ...data, id: `custom_${data.name}_${Date.now()}` }
-              setLayers(prev => [layer, ...prev])
-              setSelectedLayerId(layer.id)
-            }}
+            source={program.source}
+            vars={conditionVars}
+            onChange={handleVarsChange}
           />
         </Box>
 
@@ -495,6 +739,7 @@ function App() {
                   onChange={handleCodeChange}
                   onRun={() => void handleRun()}
                   reveal={reveal}
+                  onScrub={handleScrub}
                 />
               </Box>
               <Box sx={{ height: '100%', display: showGraph ? 'block' : 'none' }}>
@@ -502,11 +747,18 @@ function App() {
                   active={showGraph}
                   description={previewDescription ?? description}
                   previewing={!!previewDescription}
+                  previewLabel={previewLabel}
                   layers={layers}
                   blend={blend}
                   onOpen={openProgramPosition}
                   onFunctionModeChange={setFunctionMode}
                   onBlendPreview={setBlendPreview}
+                  previewRun={previewRun}
+                  onRepatch={handleRepatch}
+                  onAddPassThrough={handleAddPassThrough}
+                  onWrapInLayer={handleWrapInLayer}
+                  onHideLayer={handleHideLayer}
+                  lastEdit={undoable ? { label: undoable.label, undo: undoGraphEdit } : null}
                 />
               </Box>
             </Panel>

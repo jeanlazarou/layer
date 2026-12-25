@@ -284,3 +284,32 @@ fetch(1)`)
 		t.Errorf("main %q", file.MainExpression)
 	}
 }
+
+func TestSplitKeepsConditions(t *testing.T) {
+	source := `@layers [core,
+    debug if env == "dev",   # a comment
+    perf if level > 2 and
+        contains([1, 2], level),
+    ui] blend: chain
+
+@layer core { fn f() = 1 }
+
+f()
+`
+	file, err := Split(source)
+	if err != nil {
+		t.Fatalf("Split failed: %v", err)
+	}
+	want := map[string]string{"debug": `env == "dev"`, "perf": `level > 2 and contains([1, 2], level)`}
+	if len(file.Conditions) != len(want) {
+		t.Fatalf("conditions %v, want %v", file.Conditions, want)
+	}
+	for name, text := range want {
+		if file.Conditions[name] != text {
+			t.Errorf("%s: condition %q, want %q", name, file.Conditions[name], text)
+		}
+	}
+	if strings.Join(file.EnabledLayers, ",") != "core,debug,perf,ui" {
+		t.Errorf("enabled layers %v", file.EnabledLayers)
+	}
+}

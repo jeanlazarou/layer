@@ -22,7 +22,22 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
 - **Layer stack (left).** Top layers answer calls first. Click the eye to hide a layer (it stays in the file
   but is not listed in `@layers`), drag to reorder, add custom layers, and click a custom layer's
   `pure`/`impure` badge to toggle `@layer<impure>`. `core` is pinned at the bottom because the interpreter
-  always places it there.
+  always places it there. Hovering (or focusing) an eye **previews** the toggle before you click: the
+  output shows a preview run without (or with) that layer, an app shows its view with the current model,
+  and the program graph re-draws. After a run slower than 150 ms the output preview isn't run.
+- **Conditions.** A layer listed with a condition (`bulk if weight >= 10`) shows it on its card; click it to
+  edit it (empty removes it), or use **+ condition** on the selected card. The card says whether the
+  condition holds. The variables the conditions read — `-D` on the command line — are listed under the
+  stack, each starting at the first value a condition compares it with (`weight` at 10); set them there
+  (strings offer the values they are compared with). With two numeric variables, a **pad** over them paints
+  where each conditional layer is on: drag the point (or use the arrow keys) to set both, and the program
+  re-runs as it moves; hover to see what a point would turn on. Try *Conditional layers: shipping prices*
+  in the Examples menu.
+- **Scrub numbers.** Hold **⌥/Alt** over a number literal in the code and drag sideways to change it (Shift:
+  steps of 10; decimals are kept). The program re-runs as the number changes, so the output (or a running
+  app's view) follows the drag; after a run slower than 150 ms it waits for the release instead, since
+  programs run on the page's main thread. The whole drag is one undo step. Digits in strings, comments and
+  names are not numbers; a minus sign is only produced where it means negation (`f(-1)`, not `n - -1`).
 - **Run** with the toolbar button or **⌘/Ctrl + Enter**. After the first run, toggling, reordering or changing
   the blend mode re-runs automatically, so you see the effect of each layer immediately.
 - **Blend mode** selector in the toolbar: override, chain, collect, fallback.
@@ -41,6 +56,25 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
   to focus on it: what it uses, what uses it, or both, up to a **depth** you change by dragging the number
   sideways, dimmed or **isolated**. Hovering previews a focus or a layer; hovering a function's blend
   mode (the chip above its column) previews the rewiring before you pick it. Double-click opens the code.
+  Functions defined in several layers also get a **blend dial** beside the chip: press it and move around
+  it to turn it, and the graph previews each mode while the dial shows what the program returns with it
+  (`✕` and the error when it fails); release to apply, Esc to cancel. Arrow keys turn it too, and
+  double-click goes back to the stack's mode. The chip's menu shows the same results. To compare modes
+  the program runs without lasting effects: the data layer's store is put back and file writes fail.
+  The graph also edits the composition. Drag a cord onto another definition of the same name to **re-patch**
+  it (`factorial` becomes `core.factorial`), or onto "through the stack" above its column to go back to
+  `factorial`; click a cord for the same choices. Every use in the caller is rewritten and the program
+  re-runs. A **+** socket in an empty cell adds a pass-through definition to that layer
+  (`fn page(model) = ui.page(model)`), ready to change: that is how a function defined in one layer only
+  gets a second definition to re-patch to (dragging its cord says so). The last change made in the graph
+  can be undone there.
+  Right-click a function for its **radial menu**: focus, open code, **wrap in a layer**, blend mode, hide
+  its layer (turn it off, as the eye in the layer stack does), hide its row in the view. The actions are
+  always in the same places, so you can also press the right button, flick toward one and release; the
+  context-menu key or Shift+F10 opens it from the keyboard. One that doesn't apply stays dimmed and says
+  why. Wrapping adds a layer just above the definition, `wrap_factorial` with
+  `fn factorial(n) = debug.factorial(n)`: it answers in its place and does the same until you edit it
+  (impure when the wrapped layer is).
 - **Examples** menu with every program from [`examples/`](../examples/), plus **Open/Save** of `.layer`
   files (Save keeps hidden layers). Your work is also kept in the browser's localStorage between visits.
 - **Interactive apps.** When the main expression returns `app({init, update, view})`, the Output panel runs
@@ -56,6 +90,10 @@ When the main expression returns `app({init, update, view})`, the Output panel r
 - The inspector beside it shows the current **model** and every **message**. Click a message to go back to
   the state after it; the next message continues from there. Keystrokes in one input are merged into one
   history entry.
+- An **`xy_pad`** in the view is a point you drag over two ranges, like the pads of synthesizers: it sends
+  `{tag: {x, y}}` as it moves, so `update` runs and the view follows live. A drag, or a run of arrow-key
+  presses, is one history entry. Its point shows the model; while you drag, a ring shows the pointer, so a
+  model that doesn't follow it is visible (open the Rectangle example and show its `square` layer).
 - **Run** again (or toggle, reorder or re-blend a layer) re-renders the app with the new code and keeps its
   model — hot reload. **Restart** starts again from `init`.
 
@@ -70,10 +108,13 @@ frontend/src/
   App.tsx                     state, toolbar, running, app sessions (messages, time travel, hot reload)
   program.ts                  editor state ⇄ Layer source; maps errors back to layers
   graph.ts                    program graph: nodes/cords from describeLayer, focus, layout, cord routing
+  repatch.ts                  edits from the graph: re-patch a reference, add a pass-through, wrap in a layer
   defaults.ts                 the project shown on first visit
   examples.ts                 bundles ../../examples/*.layer
   storage.ts                  localStorage workspace
   language/layerLanguage.ts   Monaco syntax highlighting + completion for Layer
+  language/numberScrub.ts     ⌥/Alt + drag on number literals (scrubbing)
+  liveRuns.ts                 re-runs while dragging (scrubbing, xy_pad): one waiting run, none after a slow one
   components/
     LayerStack.tsx            layer cards, purity badges, diff pills
     CodeEditor.tsx            Monaco wrapper with error markers
@@ -81,6 +122,9 @@ frontend/src/
     UIPreview.tsx             renders ui-layer XML as live components; buttons/inputs send messages
     ResolutionPanel.tsx       "who answers each call?"
     ProgramGraph.tsx          the program graph (patch bay)
+    BlendDial.tsx             rotary dial for a function's blend mode, with each mode's result
+    RadialMenu.tsx            pie menu (a graph node's actions): click, flick or keys
+    XYPad.tsx                 the ui layer's xy_pad (UIPreview renders it)
     ScrubNumber.tsx           a number changed by dragging sideways (graph depth)
     HelpDialog.tsx
   wasm/
@@ -102,7 +146,7 @@ E2E_BASE_URL=https://jeanlazarou.github.io/layer/ pnpm test:e2e   # against a de
 ```
 
 The browser tests cover running, hiding layers, live diagnostics, located runtime errors, apps (messages,
-inputs, time travel, hot reload, Restart, collected panels, persistence), examples, per-function blend
+inputs, xy_pad drags, time travel, hot reload, Restart, collected panels, persistence), examples, per-function blend
 modes, autosave across reloads, and the help dialog. CI runs them on every
 push and again against the live site after each Pages deploy.
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import {
   Box,
   Card,
@@ -8,6 +8,7 @@ import {
   Divider,
   Button,
   Tooltip,
+  InputBase,
 } from '@mui/material'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
@@ -18,7 +19,7 @@ import AddIcon from '@mui/icons-material/Add'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import { DragDropContext, Droppable, Draggable, DropResult, DraggableProvidedDragHandleProps } from '@hello-pangea/dnd'
 import AddLayerDialog from './AddLayerDialog'
-import type { Layer, LayerId } from '../types'
+import type { ConditionState, Layer, LayerId } from '../types'
 import { isBuiltinLayer, isLayerPure } from '../types'
 
 // ── PurityBadge ────────────────────────────────────────────────────────────────
@@ -161,6 +162,40 @@ function DiffSection({ diff, layerBelowName }: { diff: DiffResult; layerBelowNam
   )
 }
 
+// ── Conditions ─────────────────────────────────────────────────────────────────
+
+const mono = '"JetBrains Mono", ui-monospace, Menlo, monospace'
+
+/** Editing a layer's condition: Enter or leaving applies (empty removes it), Escape cancels. */
+function ConditionField({ layerName, initial, onDone }: { layerName: string; initial: string; onDone: (text: string | null) => void }) {
+  const done = useRef(false)
+  const finish = (text: string | null) => {
+    if (done.current) return
+    done.current = true
+    onDone(text)
+  }
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.5 }} onClick={e => e.stopPropagation()}>
+      <Box component="span" sx={{ fontFamily: mono, fontSize: '0.72rem', color: '#7b1fa2', fontWeight: 600 }}>
+        if
+      </Box>
+      <InputBase
+        autoFocus
+        defaultValue={initial}
+        placeholder="weight >= 10"
+        inputProps={{ 'aria-label': `Condition of ${layerName}`, spellCheck: false }}
+        onKeyDown={e => {
+          e.stopPropagation()
+          if (e.key === 'Enter') finish((e.target as HTMLInputElement).value)
+          if (e.key === 'Escape') finish(null)
+        }}
+        onBlur={e => finish(e.target.value)}
+        sx={{ flex: 1, fontFamily: mono, fontSize: '0.72rem', px: 0.5, border: '1px solid', borderColor: 'primary.main', borderRadius: 0.5, '& input': { p: '1px 0' } }}
+      />
+    </Box>
+  )
+}
+
 // ── LayerCard ──────────────────────────────────────────────────────────────────
 
 interface LayerCardProps {
@@ -171,6 +206,14 @@ interface LayerCardProps {
   layerBelowName?: string
   onSelect: () => void
   onToggle: (layerId: string) => void
+  /** Hovering (or focusing) the eye previews the toggle; null stops. */
+  onTogglePreview: (layerId: string | null) => void
+  /** The program is being previewed with this layer toggled. */
+  previewing: boolean
+  /** Whether the layer's condition held, when it has one and is enabled. */
+  conditionState?: ConditionState
+  /** Set the layer's condition (undefined removes it). */
+  onConditionChange: (layerId: string, condition: string | undefined) => void
   onLockToggle: (layerId: string) => void
   onPurityToggle: (layerId: string) => void
   onDelete: (layerId: string) => void
@@ -186,19 +229,37 @@ const LayerCard: React.FC<LayerCardProps> = ({
   layerBelowName,
   onSelect,
   onToggle,
+  onTogglePreview,
+  previewing,
+  conditionState,
+  onConditionChange,
   onLockToggle,
   onPurityToggle,
   onDelete,
   isDragging = false,
   dragHandleProps
 }) => {
+  // After a click the pointer is still on the eye: don't preview toggling back.
+  const clicked = useRef(false)
+  const [editingCondition, setEditingCondition] = useState(false)
+  const condition = layer.enabled && layer.condition ? conditionState : undefined
+  const conditionOff = !!condition && !condition.active
+  const status = !layer.enabled
+    ? 'Hidden'
+    : !condition
+      ? 'Active'
+      : condition.error
+        ? 'Off: the condition fails'
+        : condition.active
+          ? 'Active: the condition holds'
+          : 'Off: the condition is false'
   return (
     <Card
       elevation={isDragging ? 12 : isSelected ? 4 : 1}
       sx={{
         mb: 0.75,
         cursor: 'pointer',
-        opacity: layer.enabled ? 1 : 0.5,
+        opacity: layer.enabled ? (conditionOff ? 0.65 : 1) : 0.5,
         border: isSelected ? 1.5 : 0,
         borderColor: 'primary.main',
         transition: 'all 0.2s',
@@ -238,6 +299,7 @@ const LayerCard: React.FC<LayerCardProps> = ({
               borderRadius: '50%',
               bgcolor: layer.color,
               mr: 0.75,
+              flexShrink: 0, // long names (wrap_factorial) must not squash it
             }}
           />
           <Typography variant="body2" sx={{ flexGrow: 1, fontWeight: 600, fontSize: '0.875rem' }}>
@@ -279,8 +341,18 @@ const LayerCard: React.FC<LayerCardProps> = ({
             size="small"
             onClick={(e) => {
               e.stopPropagation()
-              if (!layer.locked) onToggle(layer.id)
+              if (layer.locked) return
+              clicked.current = true
+              onTogglePreview(null)
+              onToggle(layer.id)
             }}
+            onMouseEnter={() => !layer.locked && onTogglePreview(layer.id)}
+            onMouseLeave={() => {
+              clicked.current = false
+              onTogglePreview(null)
+            }}
+            onFocus={() => !layer.locked && !clicked.current && onTogglePreview(layer.id)}
+            onBlur={() => onTogglePreview(null)}
             disabled={layer.locked}
             title={layer.locked ? 'Locked layers cannot be toggled' : layer.enabled ? 'Disable layer' : 'Enable layer'}
             sx={{ p: 0.5 }}
@@ -293,10 +365,78 @@ const LayerCard: React.FC<LayerCardProps> = ({
           </IconButton>
         </Box>
 
+        {editingCondition ? (
+          <ConditionField
+            layerName={layer.name}
+            initial={layer.condition ?? ''}
+            onDone={text => {
+              setEditingCondition(false)
+              if (text !== null && text.trim() !== (layer.condition ?? '')) onConditionChange(layer.id, text.trim() || undefined)
+            }}
+          />
+        ) : layer.condition && layer.name !== 'core' ? (
+          <Tooltip title={condition?.error ?? `if ${layer.condition}: active only while it holds. Click to edit (empty removes it).`}>
+            <Box
+              component="button"
+              aria-label={`Edit the condition of ${layer.name}`}
+              onClick={(e: React.MouseEvent) => {
+                e.stopPropagation()
+                setEditingCondition(true)
+              }}
+              sx={{
+                display: 'block',
+                width: '100%',
+                textAlign: 'left',
+                font: 'inherit',
+                fontFamily: mono,
+                fontSize: '0.72rem',
+                mb: 0.5,
+                px: 0.5,
+                py: 0.1,
+                border: '1px dashed',
+                borderColor: condition?.error ? 'error.main' : 'divider',
+                borderRadius: 0.5,
+                bgcolor: 'transparent',
+                color: 'text.primary',
+                cursor: 'text',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <Box component="span" sx={{ color: '#7b1fa2', fontWeight: 600 }}>
+                if
+              </Box>{' '}
+              {layer.condition}
+            </Box>
+          </Tooltip>
+        ) : (
+          isSelected &&
+          layer.name !== 'core' && (
+            <Box
+              component="button"
+              aria-label={`Add a condition to ${layer.name}`}
+              title="Make the layer active only while a condition on variables holds (like -D on the command line)"
+              onClick={(e: React.MouseEvent) => {
+                e.stopPropagation()
+                setEditingCondition(true)
+              }}
+              sx={{ display: 'block', font: 'inherit', fontSize: '0.65rem', mb: 0.4, p: 0, border: 0, bgcolor: 'transparent', color: 'text.disabled', cursor: 'pointer', '&:hover': { color: 'primary.main' } }}
+            >
+              + condition
+            </Box>
+          )
+        )}
+
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
           <PurityBadge layer={layer} onToggle={() => onPurityToggle(layer.id)} />
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem', flexGrow: 1 }}>
-            {layer.enabled ? 'Active' : 'Hidden'}
+          <Typography variant="caption" color={conditionOff ? 'warning.dark' : 'text.secondary'} sx={{ fontSize: '0.7rem', flexGrow: 1 }}>
+            {status}
+            {previewing && (
+              <Box component="span" sx={{ color: 'info.main', ml: 0.5 }}>
+                → {layer.enabled ? 'hidden' : 'active'} (preview)
+              </Box>
+            )}
             {layer.locked && ' • Locked'}
           </Typography>
           {errorCount > 0 && (
@@ -346,6 +486,13 @@ interface LayerStackProps {
   errorCounts: Record<string, number>
   onLayerSelect: (layerId: LayerId) => void
   onLayerToggle: (layerId: string) => void
+  /** Hovering a layer's eye previews the toggle (null: stop). */
+  onTogglePreview: (layerId: string | null) => void
+  /** The layer whose toggle is being previewed. */
+  previewLayerId: string | null
+  /** Whether each conditional layer's condition held, by layer name. */
+  conditionStates: Record<string, ConditionState>
+  onConditionChange: (layerId: string, condition: string | undefined) => void
   onLockToggle: (layerId: string) => void
   onPurityToggle: (layerId: string) => void
   onDeleteLayer: (layerId: string) => void
@@ -359,6 +506,10 @@ const LayerStack: React.FC<LayerStackProps> = ({
   errorCounts,
   onLayerSelect,
   onLayerToggle,
+  onTogglePreview,
+  previewLayerId,
+  conditionStates,
+  onConditionChange,
   onLockToggle,
   onPurityToggle,
   onDeleteLayer,
@@ -393,7 +544,7 @@ const LayerStack: React.FC<LayerStackProps> = ({
         Layer Stack
       </Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.25, fontSize: '0.68rem' }}>
-        Top layers answer calls first. Drag to reorder; click the eye to hide a layer.
+        Top layers answer calls first. Drag to reorder; click the eye to hide a layer, or give it a condition.
       </Typography>
 
       <DragDropContext onDragEnd={handleDragEnd}>
@@ -429,6 +580,10 @@ const LayerStack: React.FC<LayerStackProps> = ({
                         layerBelowName={selectedLayerId === layer.id ? layerBelow?.name : undefined}
                         onSelect={() => onLayerSelect(layer.id)}
                         onToggle={onLayerToggle}
+                        onTogglePreview={onTogglePreview}
+                        previewing={previewLayerId === layer.id}
+                        conditionState={conditionStates[layer.name]}
+                        onConditionChange={onConditionChange}
                         onLockToggle={onLockToggle}
                         onPurityToggle={onPurityToggle}
                         onDelete={onDeleteLayer}
