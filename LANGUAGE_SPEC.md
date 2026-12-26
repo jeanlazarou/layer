@@ -1870,6 +1870,9 @@ fn map(f, list) =
 - `map`, `filter`, `reduce`, `fold`
 - `head`, `tail`, `length`
 - `concat`, `zip`, `take`, `drop`
+- `range(n)`, `range(from, to)` - whole numbers, the end excluded
+- `flatten(list)` - every level of nesting removed
+- `nth(list, index)` (from 0), `reverse(list)`, `sort(list)` (numbers or strings)
 
 ### Arithmetic
 - `+`, `-`, `*`, `/`, `%`, `^`
@@ -1879,6 +1882,12 @@ fn map(f, list) =
 
 ### Logic
 - `and`, `or`, `not`
+
+### Numbers
+- `sin(x)`, `cos(x)` (radians), `sqrt(x)`, `abs(x)`, `min(a, b)`, `max(a, b)`
+- `floor(x)`, `round(x)` - to a whole number
+- `random(seed, ...)` - a number from 0 up to 1 that only depends on its seeds, so it is pure: `random(i)` scatters
+  things, `random(i, floor(t * 8))` also changes with time
 
 ### String Operations
 - `concat`, `split`, `join`
@@ -1922,6 +1931,34 @@ card("Hello", "built in a pure layer")
 | `app({init, update, view})` | | An interactive app — see below |
 
 A main expression that returns a component (or `render(...)` of one) is shown as a **static** UI.
+
+### Pictures (prototype)
+
+`scene({shapes: [...]})` returns a picture. The editor draws it, and runs the program again for every frame with the
+time in seconds as the variable **`t`** (on the command line: `-D t=1.5`, which prints a summary).
+
+```layer
+@layers [core, ui, dots, mirror if t > 2] blend: {effect: chain}
+
+@layer core { fn effect(shapes, t) = shapes }
+
+@layer dots {
+  fn dots(t) = map(λ(i) -> circle({x: i * 20, y: 80 * sin(i / 3 + t), size: 6, hue: i * 18, sat: 90, light: 60}), range(20))
+}
+
+@layer mirror { fn effect(shapes, t) = concat(shapes, map(λ(s) -> {s | x: 0 - s.x}, shapes)) }
+
+scene({shapes: effect(dots(t), t)})
+```
+
+- **Shapes are records**, built by `circle({size})` (the radius), `rect({width, height})`, `line({dx, dy, thickness})`
+  and `label({text, size})`. All have `x`, `y`, `hue` (0-360), `sat`, `light` (0-100), `alpha` (0-1), `rotate`
+  (radians), `scale` and `glow`. Every field is optional and the constructor fills in the others, so `{s | glow: 20}`
+  works on any shape.
+- `(0, 0)` is the centre of the scene and `y` grows downwards. `x`, `y` is a shape's centre (a line's start).
+- `scene` also takes `width`, `height` (800 × 450), `duration` (30 seconds, then `t` starts again) and `background`
+  (`{hue, sat, light}`). Shapes are drawn in order, the last one on top; lists in `shapes` may be nested.
+- Conditions of `@layers` can read `t`: a layer is then on for part of the time.
 
 ### Interactive apps
 

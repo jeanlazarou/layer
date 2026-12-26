@@ -11,7 +11,7 @@ export const LAYER_COLORS: Record<string, string> = {
   data: '#9c27b0',
 }
 
-const CUSTOM_COLORS = ['#f44336', '#009688', '#e91e63', '#3f51b5', '#795548', '#00bcd4']
+const CUSTOM_COLORS = ['#f44336', '#009688', '#e91e63', '#3f51b5', '#795548', '#00bcd4', '#afb42b', '#607d8b']
 
 export function colorFor(name: string, index = 0): string {
   return LAYER_COLORS[name] ?? CUSTOM_COLORS[index % CUSTOM_COLORS.length]
@@ -30,6 +30,8 @@ interface Segment {
 export interface Program {
   source: string
   segments: Segment[]
+  /** It draws with scene({...}), so it gets the time as the variable t. */
+  usesScene: boolean
 }
 
 interface BuildOptions {
@@ -121,7 +123,8 @@ export function buildProgram(layers: Layer[], mainCode: string, blend: BlendSett
   segments.push({ target: 'main', firstLine: lines.length + 1, lineCount: main.length, indent: 0 })
   lines.push(...main)
 
-  return { source: lines.join('\n'), segments }
+  const code = [...included.map(l => l.code), mainCode].join('\n').replace(/#.*$/gm, '')
+  return { source: lines.join('\n'), segments, usesScene: /\bscene\s*\(/.test(code) }
 }
 
 /** Map an issue's program position back to the layer it belongs to. */

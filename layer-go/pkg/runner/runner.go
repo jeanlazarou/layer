@@ -46,16 +46,20 @@ type Result struct {
 	// Display is the human-readable result (XML for UI components).
 	Display string `json:"result"`
 	// Kind is "app" when the main expression returns app({...}) (Display is
-	// then the current view), "ui" for a UI component tree, "none" when the
-	// program has no main expression, and "value" otherwise.
+	// then the current view), "scene" for a picture (Display is then a
+	// summary), "ui" for a UI component tree, "none" when the program has no
+	// main expression, and "value" otherwise.
 	Kind string `json:"kind"`
 	// Model is the app's current model as JSON (Kind "app" only). Pass it
 	// back in Options.Model to continue from this state.
 	Model json.RawMessage `json:"model,omitempty"`
 	// ModelText is the model in Layer syntax, for display.
-	ModelText string   `json:"modelText,omitempty"`
-	Logs      []string `json:"logs"`
-	Errors    []Issue  `json:"errors"`
+	ModelText string `json:"modelText,omitempty"`
+	// Scene is the picture to draw (Kind "scene" only), see
+	// interpreter.SceneData.
+	Scene  json.RawMessage `json:"scene,omitempty"`
+	Logs   []string        `json:"logs"`
+	Errors []Issue         `json:"errors"`
 }
 
 // Options configures a run.
@@ -156,6 +160,10 @@ func Run(source string, opts Options) (res Result) {
 	res.Success = true
 	res.Value = value
 	if program.MainExpression != nil {
+		if data, summary, ok := interpreter.SceneData(value); ok {
+			res.Kind, res.Scene, res.Display = "scene", json.RawMessage(data), summary
+			return res
+		}
 		res.Display = interpreter.Show(value)
 		res.Kind = "value"
 		if _, ok := value.(*interpreter.UIComponent); ok {

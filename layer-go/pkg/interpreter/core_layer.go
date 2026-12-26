@@ -55,6 +55,8 @@ func SetupCoreLayer(lc *layers.LayerContext, interp *Interpreter) {
 	lc.Define("to_float", makeToFloatFunc())
 	lc.Define("to_int", makeToIntFunc())
 
+	defineMath(lc)
+
 	// Utility functions
 	lc.Define("id", makeIdFunc())
 	lc.Define("const", makeConstFunc())

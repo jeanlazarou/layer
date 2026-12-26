@@ -373,7 +373,7 @@ func TestDescribeReportsConditions(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 	vars := fmt.Sprintf("%+v", res.Variables)
-	want := "[{ConditionVar:{Name:weight Values:[10 5] Layers:[bulk express]} Value:10 Default:true Integer:true} {ConditionVar:{Name:distance Values:[200 50] Layers:[remote express]} Value:0.5 Default:false Integer:true}]"
+	want := "[{ConditionVar:{Name:weight Values:[10 5] Layers:[bulk express] numeric:false} Value:10 Default:true Integer:true} {ConditionVar:{Name:distance Values:[200 50] Layers:[remote express] numeric:false} Value:0.5 Default:false Integer:true}]"
 	if vars != want {
 		t.Errorf("variables\n %s\nwant\n %s", vars, want)
 	}
@@ -404,5 +404,22 @@ func TestConditionGrid(t *testing.T) {
 	res = ConditionGrid(conditional, Options{DefaultVars: true}, GridAxis{Name: "weight", Values: []interface{}{"a"}}, y)
 	if !res.Success || fmt.Sprint(res.Cells) != "[[-1] [-1] [-1]]" {
 		t.Errorf("failing cells: %+v", res)
+	}
+}
+
+func TestCalculatedConditionVariableDefaultsToZero(t *testing.T) {
+	src := "@layers [core, late if t % 8 > 6.5]\n@layer core { fn f() = \"core\" }\n@layer late { fn f() = \"late {t}\" }\nf()"
+	if res := Run(src, Options{DefaultVars: true}); !res.Success || res.Display != "core" {
+		t.Errorf("default: %+v", res)
+	}
+	if res := Run(src, Options{Vars: map[string]interface{}{"t": 7.5}}); !res.Success || res.Display != "late 7.5" {
+		t.Errorf("t = 7.5: %+v", res)
+	}
+}
+
+func TestSceneResult(t *testing.T) {
+	res := Run("@layers [core, ui]\nscene({shapes: [circle({x: 1})]})", Options{})
+	if !res.Success || res.Kind != "scene" || res.Display != "<scene: 1 shape>" || !strings.Contains(string(res.Scene), `"shape":"circle"`) {
+		t.Errorf("got %+v", res)
 	}
 }

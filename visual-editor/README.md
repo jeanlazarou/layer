@@ -80,6 +80,17 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
 - **Interactive apps.** When the main expression returns `app({init, update, view})`, the Output panel runs
   it live with a model/message inspector (see below); a plain component is shown as a static UI.
 
+## Pictures (prototype)
+
+When the main expression returns `scene({shapes: [...]})` (try *Lyrics* in the Examples menu), the picture takes
+the place of the output panel, beside the code, and plays as soon as it is opened. The program runs once per
+frame with the time as `t`, so every edit, scrubbed number, reordered layer or hovered eye shows at once.
+While the code is broken, the last version that ran keeps playing.
+
+Under it: play/pause, a time slider, full screen, and a button per layer. The keys **1-9** switch the same layers
+(also in full screen) and **space** pauses, once the picture is clicked. A layer with a condition on `t`, such as
+`glitch if t % 8 > 6.5`, has a dashed button while it waits. A frame slower than 500 ms pauses the picture.
+
 ## Interactive apps
 
 When the main expression returns `app({init, update, view})`, the Output panel runs the app:
@@ -107,6 +118,7 @@ static UI.
 frontend/src/
   App.tsx                     state, toolbar, running, app sessions (messages, time travel, hot reload)
   program.ts                  editor state ⇄ Layer source; maps errors back to layers
+  scene.ts                    a picture's data, drawn on a canvas
   graph.ts                    program graph: nodes/cords from describeLayer, focus, layout, cord routing
   repatch.ts                  edits from the graph: re-patch a reference, add a pass-through, wrap in a layer
   defaults.ts                 the project shown on first visit
@@ -124,6 +136,8 @@ frontend/src/
     ProgramGraph.tsx          the program graph (patch bay)
     BlendDial.tsx             rotary dial for a function's blend mode, with each mode's result
     RadialMenu.tsx            pie menu (a graph node's actions): click, flick or keys
+    Stage.tsx                 plays a picture: one run per frame, time, layer switches
+    SceneCanvas.tsx           a still picture inside a view
     XYPad.tsx                 the ui layer's xy_pad (UIPreview renders it)
     ScrubNumber.tsx           a number changed by dragging sideways (graph depth)
     HelpDialog.tsx

@@ -15,6 +15,7 @@ export interface Example {
 
 // Shown first, in this order; the rest follow alphabetically.
 const FEATURED = [
+  'scene_lyrics',
   'fibonacci',
   'debug_trace',
   'app_counter',

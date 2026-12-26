@@ -5,13 +5,13 @@ import OpenInFullIcon from '@mui/icons-material/OpenInFull'
 import RestartAltIcon from '@mui/icons-material/RestartAlt'
 import UIPreview from './UIPreview'
 import type { PadDrag } from './XYPad'
-import type { AppSession, LocatedIssue } from '../types'
+import type { AppSession, LocatedIssue, RunResult } from '../types'
 
 export interface OutputState {
   status: 'idle' | 'running' | 'done'
   success: boolean
   result: string
-  kind: 'value' | 'ui' | 'app' | 'none'
+  kind: RunResult['kind']
   logs: string[]
   errors: LocatedIssue[]
   /** e.g. "Opened fibonacci.layer" */
@@ -66,7 +66,7 @@ function showMessage(msg: unknown): string {
   return msg === undefined ? 'init' : showData(msg)
 }
 
-function Logs({ lines, maxHeight }: { lines: string[]; maxHeight?: number }) {
+export function Logs({ lines, maxHeight }: { lines: string[]; maxHeight?: number }) {
   if (lines.length === 0) return null
   return (
     <Box sx={{ maxHeight, overflow: 'auto', px: 1.5, py: 0.75, bgcolor: '#263238', fontFamily: mono, fontSize: 12, borderTop: '1px solid #444' }}>
@@ -79,7 +79,7 @@ function Logs({ lines, maxHeight }: { lines: string[]; maxHeight?: number }) {
   )
 }
 
-function Errors({ errors, describeLocation, onIssueClick }: { errors: LocatedIssue[]; describeLocation: (issue: LocatedIssue) => string; onIssueClick: (issue: LocatedIssue) => void }) {
+export function Errors({ errors, describeLocation, onIssueClick }: { errors: LocatedIssue[]; describeLocation: (issue: LocatedIssue) => string; onIssueClick: (issue: LocatedIssue) => void }) {
   return (
     <>
       {errors.map((issue, i) => {

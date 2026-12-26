@@ -12,9 +12,11 @@ const BUILTINS: Record<string, string[]> = {
     'map', 'filter', 'reduce', 'fold', 'head', 'tail', 'length', 'concat', 'take', 'drop',
     'split', 'str_concat', 'str_length', 'join', 'to_string', 'to_float', 'to_int',
     'id', 'const', 'compose', 'print',
+    'range', 'flatten', 'reverse', 'sort', 'nth', 'random',
+    'sin', 'cos', 'sqrt', 'floor', 'round', 'abs', 'min', 'max',
   ],
   debug: ['log', 'trace', 'inspect', 'assert_equal', 'benchmark', 'breakpoint', 'get_logs', 'clear_logs'],
-  ui: ['app', 'view', 'text', 'button', 'input', 'xy_pad', 'container', 'row', 'column', 'render'],
+  ui: ['app', 'view', 'text', 'button', 'input', 'xy_pad', 'container', 'row', 'column', 'render', 'scene', 'circle', 'rect', 'line', 'label'],
   data: [
     'Some', 'None', 'is_some', 'is_none', 'unwrap', 'map_option', 'flatmap_option',
     'read_file', 'write_file', 'exists', 'delete', 'list_files', 'read_json', 'write_json',

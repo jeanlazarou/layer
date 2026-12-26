@@ -283,6 +283,7 @@ var builtinProviders = map[string]string{
 	"benchmark": "debug", "breakpoint": "debug", "get_logs": "debug", "clear_logs": "debug",
 	"view": "ui", "text": "ui", "button": "ui", "input": "ui", "xy_pad": "ui", "container": "ui",
 	"row": "ui", "column": "ui", "render": "ui", "app": "ui",
+	"scene": "ui", "circle": "ui", "rect": "ui", "line": "ui", "label": "ui",
 	"Some": "data", "None": "data", "is_some": "data", "is_none": "data", "unwrap": "data",
 	"map_option": "data", "flatmap_option": "data", "read_file": "data", "write_file": "data",
 	"exists": "data", "delete": "data", "list_files": "data", "read_json": "data",

@@ -180,7 +180,7 @@ f()`
 	}
 	vars := NewInterpreter().ConditionVars(program)
 	got := fmt.Sprintf("%v", vars)
-	want := `[{env [dev test] [debug perf]} {level [2 5] [perf]} {temp [-5] [cold]} {enabled [] [beta]}]`
+	want := `[{env [dev test] [debug perf] false} {level [2 5] [perf] false} {temp [-5] [cold] false} {enabled [] [beta] false}]`
 	if got != want {
 		t.Errorf("ConditionVars = %s, want %s", got, want)
 	}

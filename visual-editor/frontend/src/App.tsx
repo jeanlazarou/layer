@@ -25,7 +25,7 @@ import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
 import MenuBookIcon from '@mui/icons-material/MenuBook'
 import CloseFullscreenIcon from '@mui/icons-material/CloseFullscreen'
 import CableIcon from '@mui/icons-material/Cable'
-import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
+import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelGroupHandle } from 'react-resizable-panels'
 
 import LayerStack from './components/LayerStack'
 import CodeEditor from './components/CodeEditor'
@@ -34,6 +34,7 @@ import ResolutionPanel from './components/ResolutionPanel'
 import ProgramGraph from './components/ProgramGraph'
 import HelpDialog from './components/HelpDialog'
 import MenuTooltip from './components/MenuTooltip'
+import Stage from './components/Stage'
 import ConditionVariables, { type VarsChange } from './components/ConditionVariables'
 import { describeProgram, runProgram, splitLayerFile, type Vars } from './wasm/layerWasm'
 import { buildProgram, conditionNames, describeLocation, locateIssue, normalizeOrder, projectFromSplit, serializeProject, type Program } from './program'
@@ -109,8 +110,14 @@ function App() {
   const conditionNamesNow = conditionNames(layers)
   const varsKey = JSON.stringify(Object.fromEntries(Object.entries(vars).filter(([name]) => conditionNamesNow.has(name))))
   const conditionVars = useMemo(() => JSON.parse(varsKey) as Vars, [varsKey])
-  const conditionVarsRef = useRef(conditionVars)
-  conditionVarsRef.current = conditionVars
+  // A program that draws (scene({...})) reads the time as t. The stage runs
+  // it with the time of each frame; everything else sees t in coarser steps,
+  // and only when a condition depends on it.
+  const [sceneTime, setSceneTime] = useState(0)
+  const time = !program.usesScene ? null : conditionNamesNow.has('t') ? sceneTime : 0
+  const runVars = useMemo<Vars>(() => (time === null ? conditionVars : { ...conditionVars, t: time }), [conditionVars, time])
+  const runVarsRef = useRef(runVars)
+  runVarsRef.current = runVars
 
   // ── Persistence ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -130,7 +137,7 @@ function App() {
     const delay = lastDescribed.current === program ? 50 : 350
     lastDescribed.current = program
     const t = setTimeout(async () => {
-      const res = await describeProgram(program.source, conditionVars)
+      const res = await describeProgram(program.source, runVars)
       if (cancelled) return
       setLiveIssues(res.errors.map(e => locateIssue(e, program)))
       setDescription(res.success && res.description ? res.description : null)
@@ -145,7 +152,7 @@ function App() {
       cancelled = true
       clearTimeout(t)
     }
-  }, [program, conditionVars])
+  }, [program, runVars])
 
   // Hovering a layer's eye previews the program with that layer toggled.
   const [layerPreview, setLayerPreview] = useState<string | null>(null)
@@ -164,13 +171,13 @@ function App() {
       return
     }
     let cancelled = false
-    void describeProgram(buildProgram(previewLayers ?? layers, mainCode, blendPreview ?? blend).source, conditionVars).then(res => {
+    void describeProgram(buildProgram(previewLayers ?? layers, mainCode, blendPreview ?? blend).source, runVars).then(res => {
       if (!cancelled) setPreviewDescription(res.success && res.description ? res.description : null)
     })
     return () => {
       cancelled = true
     }
-  }, [blendPreview, previewLayers, layers, mainCode, blend, conditionVars])
+  }, [blendPreview, previewLayers, layers, mainCode, blend, runVars])
 
   // Runtime errors only stay on screen while the program is unchanged.
   const issues = useMemo(() => {
@@ -205,7 +212,20 @@ function App() {
     return queue.current
   }
 
+  // The last run returned a picture: the stage plays it and re-runs it by
+  // itself (every frame, and after every change), instead of the output panel.
+  const [sceneMode, setSceneModeState] = useState(false)
+  const sceneModeRef = useRef(false)
+  const setSceneMode = (on: boolean) => {
+    if (on && !sceneModeRef.current) setShowResolution(false) // room for the picture
+    sceneModeRef.current = on
+    setSceneModeState(on)
+  }
+  const [playRequest, setPlayRequest] = useState(0)
+  const [stageKey, setStageKey] = useState(0)
+
   const showRun = (res: RunResult, prog: Program) => {
+    if (res.success) setSceneMode(res.kind === 'scene')
     const located = res.errors.map(e => locateIssue(e, prog))
     setRunIssues({ source: prog.source, issues: located })
     setOutput({ status: 'done', success: res.success, result: res.result, kind: res.kind, logs: res.logs, errors: located })
@@ -228,7 +248,7 @@ function App() {
     const session = sessionRef.current
     const current = !fresh && session ? session.steps[session.index] : undefined
     setOutput(prev => ({ ...prev, status: 'running', notice: undefined }))
-    const res = await timedRun(prog.source, { ...(current ? { model: current.model } : {}), vars: conditionVarsRef.current })
+    const res = await timedRun(prog.source, { ...(current ? { model: current.model } : {}), vars: runVarsRef.current })
     if (res.success && res.kind === 'app') {
       const step: AppStep = { msg: current?.msg, model: res.model, modelText: res.modelText ?? '', view: res.result }
       if (session && current) {
@@ -247,7 +267,12 @@ function App() {
 
   const run = (fresh: boolean) => enqueue(() => runNow(fresh))
 
-  const handleRun = () => run(false)
+  const handleRun = () => {
+    setPlayRequest(n => n + 1)
+    return run(false)
+  }
+  /** Re-run after a change; the stage does it by itself. */
+  const rerun = () => (sceneModeRef.current ? Promise.resolve() : run(false))
   const handleRestart = () => run(true)
 
   // Send a message to the running app. Messages of one group (keystrokes in
@@ -257,7 +282,7 @@ function App() {
     if (!session) return
     const prog = programRef.current
     const current = session.steps[session.index]
-    const res = await timedRun(prog.source, { model: current.model, messages: [msg], vars: conditionVarsRef.current })
+    const res = await timedRun(prog.source, { model: current.model, messages: [msg], vars: runVarsRef.current })
     const located = res.errors.map(e => locateIssue(e, prog))
     if (res.success && res.kind === 'app') {
       const step: AppStep = { msg, model: res.model, modelText: res.modelText ?? '', view: res.result, group }
@@ -272,8 +297,8 @@ function App() {
   }
   const stepAppRef = useRef(stepApp)
   stepAppRef.current = stepApp
-  const runNowRef = useRef(runNow)
-  runNowRef.current = runNow
+  const rerunNowRef = useRef(runNow)
+  rerunNowRef.current = fresh => (sceneModeRef.current ? Promise.resolve() : runNow(fresh))
 
   const handleMessage = (msg: unknown, group?: string) => enqueue(() => stepApp(msg, group))
 
@@ -289,7 +314,7 @@ function App() {
   const [previewOutput, setPreviewOutput] = useState<{ output: OutputState; view?: string } | 'slow' | null>(null)
   useEffect(() => {
     setPreviewOutput(null)
-    if (!previewLayers || !hasRun.current) return
+    if (!previewLayers || !hasRun.current || sceneModeRef.current) return
     if (lastRunSlow.current) {
       setPreviewOutput('slow')
       return
@@ -298,7 +323,7 @@ function App() {
     const prog = buildProgram(previewLayers, mainCode, blend)
     const session = sessionRef.current
     const current = session?.steps[session.index]
-    void timedRun(prog.source, { ...(current ? { model: current.model } : {}), preview: true, vars: conditionVars }).then(res => {
+    void timedRun(prog.source, { ...(current ? { model: current.model } : {}), preview: true, vars: runVarsRef.current }).then(res => {
       if (cancelled) return
       const errors = res.errors.map(e => locateIssue(e, prog))
       setPreviewOutput({
@@ -313,7 +338,7 @@ function App() {
 
   // Scrubbing a number in the code (⌥/Alt + drag) re-runs the program as the
   // number changes (see LiveRuns: one waiting run at most, none while slow).
-  const [scrubRuns] = useState(() => new LiveRuns(task => enqueue(task), () => runNowRef.current(false)))
+  const [scrubRuns] = useState(() => new LiveRuns(task => enqueue(task), () => rerunNowRef.current(false)))
   const [scrubTick, setScrubTick] = useState(0)
   const handleScrub = (phase: ScrubPhase) => {
     if (phase === 'start') return scrubRuns.start()
@@ -351,7 +376,7 @@ function App() {
 
   // Setting a condition variable re-runs the program (once it has run), live
   // while the condition pad is dragged (LiveRuns).
-  const [varRuns] = useState(() => new LiveRuns(task => enqueue(task), () => (hasRun.current ? runNowRef.current(false) : Promise.resolve())))
+  const [varRuns] = useState(() => new LiveRuns(task => enqueue(task), () => (hasRun.current ? rerunNowRef.current(false) : Promise.resolve())))
   const [varTick, setVarTick] = useState(0)
   const handleVarsChange = ({ values, drag }: VarsChange) => {
     if (drag === 'start') varRuns.start()
@@ -367,16 +392,17 @@ function App() {
       varRuns.mark()
     }
     if (drag === 'end') varRuns.stop()
-    setVarTick(t => t + 1) // run once the change has rendered (conditionVarsRef is then current)
+    setVarTick(t => t + 1) // run once the change has rendered (runVarsRef is then current)
   }
   useEffect(() => varRuns.request(), [varTick, varRuns])
   // The variables as set right now (the last description may be a moment older).
-  const shownVariables = variables.map(v => (v.name in vars ? { ...v, value: vars[v.name], default: false } : v.default ? v : { ...v, value: defaultOf(v), default: true }))
+  // The stage sets t.
+  const shownVariables = variables.filter(v => !(program.usesScene && v.name === 't')).map(v => (v.name in vars ? { ...v, value: vars[v.name], default: false } : v.default ? v : { ...v, value: defaultOf(v), default: true }))
 
   // Re-run automatically when the stack's structure changes (toggle,
   // reorder, purity, condition, blend mode) — the core interaction of the editor.
-  const runRef = useRef(handleRun)
-  runRef.current = handleRun
+  const runRef = useRef(rerun)
+  runRef.current = rerun
   const structureKey = structureOf(layers, blend)
   useEffect(() => {
     if (hasRun.current) void runRef.current()
@@ -457,10 +483,10 @@ function App() {
   // What the program returns with other blend settings (the graph's blend
   // dial and mode menu compare modes), without lasting effects.
   const previewRun = async (preview: BlendSettings): Promise<PreviewOutcome> => {
-    const res = await runProgram(buildProgram(layers, mainCode, preview).source, { preview: true, vars: conditionVars })
+    const res = await runProgram(buildProgram(layers, mainCode, preview).source, { preview: true, vars: runVars })
     if (!res.success) return { text: res.errors[0]?.message ?? 'error', error: true }
     if (res.kind === 'value') return { text: res.result }
-    return { text: res.kind === 'app' ? 'an app' : res.kind === 'ui' ? 'a view' : 'no result' }
+    return { text: res.kind === 'app' ? 'an app' : res.kind === 'scene' ? 'a picture' : res.kind === 'ui' ? 'a view' : 'no result' }
   }
 
   const setFunctionMode = (name: string, mode: BlendMode | null) =>
@@ -470,6 +496,13 @@ function App() {
       else delete perFunction[name]
       return { ...prev, perFunction }
     })
+
+  // A picture plays as soon as it is opened.
+  const justOpened = useRef(true)
+  useEffect(() => {
+    if (justOpened.current && program.usesScene) void runRef.current()
+    justOpened.current = false
+  }, [program])
 
   // ── Projects ───────────────────────────────────────────────────────────────
   const loadSource = async (source: string, name: string) => {
@@ -485,6 +518,10 @@ function App() {
       return
     }
     const project = projectFromSplit(split)
+    justOpened.current = true
+    setSceneMode(false)
+    setStageKey(k => k + 1)
+    setSceneTime(0)
     setDescription(null) // refreshed (debounced) from the new program
     setLiveIssues([])
     setLayers(project.layers)
@@ -522,6 +559,9 @@ function App() {
 
   const handleNew = () => {
     if (!window.confirm('Start a new project? The current one is only kept if you saved it.')) return
+    setSceneMode(false)
+    setStageKey(k => k + 1)
+    setSceneTime(0)
     setLayers(DEFAULT_LAYERS)
     setMainCode(DEFAULT_MAIN)
     setBlend(DEFAULT_BLEND)
@@ -551,6 +591,33 @@ function App() {
   const shownOutput = preview && preview !== 'slow' ? preview.output : output
   const shownApp = preview && preview !== 'slow' && preview.view !== undefined && appSession ? previewApp(appSession, preview.view) : appSession
   const previewLabel = previewedLayer ? `${previewedLayer.enabled ? 'without' : 'with'} ${previewedLayer.name}` : null
+
+  // The stage draws what is being previewed (a layer's toggle, a blend mode).
+  const previewProgram = useMemo(
+    () => (previewLayers || blendPreview ? buildProgram(previewLayers ?? layers, mainCode, blendPreview ?? blend) : null),
+    [previewLayers, blendPreview, layers, mainCode, blend],
+  )
+  // Code beside a picture, above any other output.
+  const panels = useRef<ImperativePanelGroupHandle>(null)
+  useEffect(() => panels.current?.setLayout(sceneMode ? [42, 58] : [60, 40]), [sceneMode])
+
+  const stage = () => (
+    <Stage
+      key={stageKey}
+      program={previewProgram ?? program}
+      vars={conditionVars}
+      preview={previewProgram ? previewLabel ?? 'blend mode' : null}
+      layers={layers}
+      conditionStates={conditionStates}
+      playRequest={playRequest}
+      onTime={setSceneTime}
+      onIssues={(prog, found) => setRunIssues({ source: prog.source, issues: found })}
+      onLeave={() => void run(false)}
+      onToggleLayer={id => updateLayer(id, l => ({ enabled: !l.enabled }))}
+      describeLocation={issue => describeLocation(issue, layers)}
+      onIssueClick={handleIssueClick}
+    />
+  )
 
   const outputConsole = (maximize?: () => void) => (
     <OutputConsole
@@ -719,13 +786,13 @@ function App() {
             conditions={conditionStates}
             layers={layers}
             source={program.source}
-            vars={conditionVars}
+            vars={runVars}
             onChange={handleVarsChange}
           />
         </Box>
 
         <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          <PanelGroup direction="vertical">
+          <PanelGroup ref={panels} direction={sceneMode ? 'horizontal' : 'vertical'}>
             <Panel defaultSize={60} minSize={20}>
               {/* Both stay mounted: the graph keeps its focus and filters while you edit. */}
               <Box sx={{ height: '100%', display: showGraph ? 'none' : 'block' }}>
@@ -763,9 +830,9 @@ function App() {
               </Box>
             </Panel>
             <PanelResizeHandle>
-              <Box sx={{ height: '4px', bgcolor: 'divider', cursor: 'row-resize', '&:hover': { bgcolor: 'primary.main' } }} />
+              <Box sx={{ ...(sceneMode ? { width: '4px', height: '100%', cursor: 'col-resize' } : { height: '4px', cursor: 'row-resize' }), bgcolor: 'divider', '&:hover': { bgcolor: 'primary.main' } }} />
             </PanelResizeHandle>
-            <Panel defaultSize={40} minSize={15}>{outputConsole(() => setConsoleMaximized(true))}</Panel>
+            <Panel defaultSize={40} minSize={15}>{sceneMode ? stage() : outputConsole(() => setConsoleMaximized(true))}</Panel>
           </PanelGroup>
         </Box>
 
