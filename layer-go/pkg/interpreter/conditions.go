@@ -21,13 +21,19 @@ type ConditionVar struct {
 	Values []interface{} `json:"values"`
 	// Layers are the layers whose conditions read it.
 	Layers []string `json:"layers"`
+	// numeric: a condition calculates with it (t % 8 > 6).
+	numeric bool
 }
 
 // Default is the value a variable starts at when none is given: the first
-// value a condition compares it with, or true (`payments if beta`).
+// value a condition compares it with, 0 if one calculates with it
+// (`glitch if t % 8 > 6`), or true (`payments if beta`).
 func (v ConditionVar) Default() interface{} {
 	if len(v.Values) > 0 {
 		return v.Values[0]
+	}
+	if v.numeric {
+		return int64(0)
 	}
 	return true
 }
@@ -67,6 +73,11 @@ func (i *Interpreter) ConditionVars(program *ast.Program) []ConditionVar {
 				vars[k].Values = append(vars[k].Values, v)
 			}
 		})
+		calculatedNames(entry.Condition, func(name string) {
+			if k, ok := index[name]; ok {
+				vars[k].numeric = true
+			}
+		})
 	}
 	return vars
 }
@@ -98,6 +109,29 @@ func comparedLiterals(node ast.Node, add func(name string, v interface{})) {
 		comparedLiterals(n.Cond, add)
 		comparedLiterals(n.Then, add)
 		comparedLiterals(n.Else, add)
+	}
+}
+
+// arithmetic are the operators that only take numbers (+ also joins strings).
+var arithmetic = map[string]bool{"-": true, "*": true, "/": true, "%": true, "^": true}
+
+// calculatedNames calls add for every name that is an operand of an
+// arithmetic operator in node.
+func calculatedNames(node ast.Node, add func(name string)) {
+	switch n := node.(type) {
+	case *ast.BinaryOp:
+		for _, side := range []ast.Node{n.Left, n.Right} {
+			if id, ok := side.(*ast.Identifier); ok && arithmetic[n.Operator] {
+				add(id.Name)
+			}
+			calculatedNames(side, add)
+		}
+	case *ast.UnaryOp:
+		calculatedNames(n.Operand, add)
+	case *ast.IfExpr:
+		calculatedNames(n.Cond, add)
+		calculatedNames(n.Then, add)
+		calculatedNames(n.Else, add)
 	}
 }
 

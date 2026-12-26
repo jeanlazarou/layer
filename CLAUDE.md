@@ -158,6 +158,11 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   App sends only the latest waiting position (positions are absolute) and stops live runs after a slow one
   (`src/liveRuns.ts`, shared with number scrubbing). The point shows the props (the model), a ring the
   pointer. The interpreter fills in its default ranges and steps, so the XML is complete.
+- Pictures (prototype): `scene({...})` (`pkg/interpreter/scene.go`, `Result.Scene`, kind `scene`) puts App in
+  `sceneMode`: `components/Stage.tsx` replaces the output panel and runs the program once per frame with `t`
+  (`Program.usesScene` decides whether `t` is passed). The stage re-runs by itself after any change, so App's own
+  re-runs do nothing then (`rerun`, `rerunNowRef`). App only sees the time in quarter seconds (`sceneTime`), and
+  only when a condition reads `t`. Shapes must keep every field: effects use `{s | ...}`, which can't add one.
 - Hover preview (App's `layerPreview`, set after `PREVIEW_DELAY_MS` on a layer eye): the graph gets a
   description of the program with that layer toggled (`previewDescription`, shared with blend previews),
   the output a preview run (`previewOutput`); skipped after a slow run (`lastRunSlow`, set by every run).

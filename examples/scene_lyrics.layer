@@ -1,0 +1,87 @@
+# Lyrics — a moving picture made of layers
+# Press play, then switch layers on and off, or drag them into another order.
+
+@layers [core, ui, stars, words, wave, echo, neon, glitch if t % 8 > 6.5] blend: {paint: collect, effect: chain}
+
+@layer core {
+    # The words. Each line stays on screen for 4 seconds.
+    fn lyrics() = ["the night is a layer", "over the day", "peel it slowly", "colours underneath"]
+    fn line_at(t) = nth(lyrics(), floor(t / 4) % length(lyrics()))
+
+    # Every layer that defines paint adds shapes to the picture (collect).
+    fn paint(t) = []
+
+    # Every layer that defines effect changes the shapes it is given (chain).
+    fn effect(shapes, t) = shapes
+
+    # collect lists the top layer first; the top one must be drawn last.
+    fn picture(t) = effect(flatten(reverse(paint(t))), t)
+
+    # Change only the letters.
+    fn letters(change, shapes) = map(λ(s) -> if s.shape == "label" then change(s) else s, shapes)
+}
+
+@layer stars {
+    # random(i) is always the same number for the same i.
+    fn star(i, t) =
+        circle({
+            x: random(i, 1) * 800 - 400,
+            y: random(i, 2) * 450 - 225,
+            size: 1 + random(i, 3) * 2,
+            hue: 220, sat: 60, light: 85,
+            alpha: 0.5 + 0.5 * sin(t * 2 + i)
+        })
+
+    fn paint(t) = map(λ(i) -> star(i, t), range(90))
+}
+
+@layer words {
+    fn paint(t) =
+        let chars = split("", line_at(t)) in
+        map(λ(i) -> label({
+            text: nth(chars, i),
+            x: (i - (length(chars) - 1) / 2) * 34,
+            size: 52
+        }), range(length(chars)))
+}
+
+@layer wave {
+    fn effect(shapes, t) =
+        letters(λ(s) -> {s | y: s.y + 40 * sin(s.x / 90 + t * 2.5), rotate: 0.3 * cos(s.x / 90 + t * 2.5)}, shapes)
+}
+
+@layer echo {
+    # Fainter, larger copies behind the letters.
+    fn copy(k, shapes) =
+        map(λ(s) -> {s | x: s.x * (1 + k * 0.12), y: s.y * (1 + k * 0.5), scale: s.scale * (1 + k * 0.25), alpha: s.alpha * 0.3 / k},
+            filter(λ(s) -> s.shape == "label", shapes))
+
+    fn effect(shapes, t) = flatten([copy(3, shapes), copy(2, shapes), copy(1, shapes), shapes])
+}
+
+@layer neon {
+    fn effect(shapes, t) =
+        letters(λ(s) -> {s | hue: (s.x / 3 + t * 40) % 360, sat: 95, light: 65, glow: 18}, shapes)
+}
+
+@layer glitch {
+    # Its condition reads t: it is on for the last second and a half of every 8.
+    fn jolt(s, t) = (random(floor(s.x / 70), floor(t * 12)) - 0.5) * 90
+
+    fn effect(shapes, t) =
+        letters(λ(s) -> {s | x: s.x + jolt(s, t) / 3, y: s.y + jolt(s, t), hue: s.hue + 180}, shapes)
+}
+
+# Hidden: click its eye.
+@layer kaleidoscope {
+    fn turn(s, a) =
+        {s | x: s.x * cos(a) - s.y * sin(a), y: s.x * sin(a) + s.y * cos(a), rotate: s.rotate + a}
+
+    fn effect(shapes, t) =
+        flatten(map(λ(k) -> map(λ(s) -> turn({s | y: s.y - 90, scale: s.scale * 0.6}, k * 1.0472 + t / 5), shapes), range(6)))
+}
+
+scene({duration: 16, background: {hue: 250, sat: 45, light: 7}, shapes: picture(t)})
+
+# Define: t=1.5
+# Result: <scene: 170 shapes>

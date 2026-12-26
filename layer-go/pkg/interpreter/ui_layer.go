@@ -117,7 +117,8 @@ func (a *App) String() string {
 // uiPureFunctions are the ui layer's constructors. They only build values,
 // so pure layers may call them; the effects (rendering, events) belong to
 // the runtime.
-var uiPureFunctions = []string{"view", "text", "button", "input", "xy_pad", "container", "row", "column", "render", "app"}
+var uiPureFunctions = []string{"view", "text", "button", "input", "xy_pad", "container", "row", "column", "render", "app",
+	"scene", "circle", "rect", "line", "label"}
 
 const xyPadUsage = `xy_pad({x: model.a, y: model.b, on_change: "tag"}) — dragging sends {tag: {x: …, y: …}}`
 
@@ -270,6 +271,9 @@ func SetupUILayer(lc *layers.LayerContext) {
 
 	// xy_pad({x, y, on_change: tag, ...}) — two numbers set by dragging a point
 	lc.Define("xy_pad", xyPad)
+
+	// scene({shapes: [circle({...}), ...]}) — a picture (scene.go)
+	defineScene(lc)
 
 	// container(layout, children)
 	lc.Define("container", func(args ...interface{}) (interface{}, error) {

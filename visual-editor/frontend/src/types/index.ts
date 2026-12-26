@@ -1,3 +1,5 @@
+import type { Scene } from '../scene'
+
 /**
  * Type definitions for the Layer Visual Editor
  */
@@ -113,7 +115,9 @@ export interface RunResult {
   success: boolean
   /** The value shown to the user; for 'ui' and 'app', the view as XML. */
   result: string
-  kind: 'value' | 'ui' | 'app' | 'none'
+  kind: 'value' | 'ui' | 'app' | 'scene' | 'none'
+  /** Scene only: the picture to draw. */
+  scene?: Scene
   /** App only: the current model (plain data, JSON) and its Layer text. */
   model?: unknown
   modelText?: string

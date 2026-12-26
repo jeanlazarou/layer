@@ -791,3 +791,84 @@ test('toolbar tooltips get out of the way when their menu opens', async ({ page 
   await expect(page.getByText('Opening an example replaces the current project.')).toBeVisible()
   await expect(tooltip('Examples')).toBeHidden()
 })
+
+// ── Pictures ─────────────────────────────────────────────────────────────────
+
+const picture = (page: Page) => page.getByRole('region', { name: 'Picture' })
+const shapes = (page: Page, n: number) => picture(page).getByRole('img', { name: `Picture of ${n} shapes` })
+const time = async (page: Page) => Number((await picture(page).getByLabel('t', { exact: true }).innerText()).replace('t = ', ''))
+
+async function openPicture(page: Page) {
+  await openEditor(page)
+  await page.getByRole('button', { name: 'Examples' }).click()
+  await page.getByRole('menuitem', { name: /^Lyrics/ }).click()
+  await expect(picture(page)).toBeVisible()
+}
+
+/** Pause at the start: "the night is a layer" (20 letters, each with 3 echoes) over 90 stars. */
+async function pauseAtStart(page: Page, count = 170) {
+  await page.getByRole('button', { name: 'Pause' }).click()
+  await page.getByRole('button', { name: 'Back to the start' }).click()
+  await expect(shapes(page, count)).toBeVisible()
+}
+
+test('a picture plays when opened, and its layers switch from the stack, the buttons and the keys', async ({ page }) => {
+  await openPicture(page)
+  await expect.poll(() => time(page)).toBeGreaterThan(0.3)
+  await pauseAtStart(page)
+
+  await page.getByRole('button', { name: 'Switch echo' }).click()
+  await expect(shapes(page, 110)).toBeVisible()
+  await expect(layerCard(page, 'echo')).toContainText('Hidden')
+
+  await shapes(page, 110).click()
+  await page.keyboard.press('6') // stars
+  await expect(shapes(page, 20)).toBeVisible()
+  await page.keyboard.press('6')
+  await page.keyboard.press('3') // echo
+  await expect(shapes(page, 170)).toBeVisible()
+})
+
+test('a condition on t turns a layer on as the picture plays', async ({ page }) => {
+  await openPicture(page)
+  await pauseAtStart(page)
+  await expect(layerCard(page, 'glitch')).toContainText('Off: the condition is false')
+  await page.getByRole('slider', { name: 'Time' }).focus()
+  await page.keyboard.press('End') // t = 16: 16 % 8 is 0
+  await expect(layerCard(page, 'glitch')).toContainText('Off: the condition is false')
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowLeft') // t = 15.5
+  await expect(layerCard(page, 'glitch')).toContainText('Active: the condition holds')
+  // The stage sets t: it is not among the variables to set by hand.
+  await expect(page.getByRole('group', { name: 'Condition variables' })).toHaveCount(0)
+})
+
+test('a picture keeps playing while the code is broken, and follows the edit once it runs', async ({ page }) => {
+  await openPicture(page)
+  await layerCard(page, 'stars').click()
+  await setCode(page, 'fn paint(t) = [')
+  await expect(picture(page)).toContainText('parser error')
+  const before = await time(page)
+  await expect.poll(() => time(page)).not.toBe(before)
+
+  await setCode(page, 'fn paint(t) = [circle({size: 100})]')
+  await expect(picture(page)).not.toContainText('error')
+  await pauseAtStart(page, 81) // the circle instead of the stars
+})
+
+test('hovering a layer’s eye previews the picture without it', async ({ page }) => {
+  await openPicture(page)
+  await pauseAtStart(page)
+  await layerCard(page, 'stars').getByTitle('Disable layer').hover()
+  await expect(picture(page)).toContainText('preview without stars')
+  await expect(shapes(page, 80)).toBeVisible()
+  await page.mouse.move(700, 600)
+  await expect(shapes(page, 170)).toBeVisible()
+})
+
+test('a picture that becomes another result goes back to the output panel', async ({ page }) => {
+  await openPicture(page)
+  await page.getByText('Main Expression').click()
+  await setCode(page, 'length(picture(0))')
+  await expect(output(page)).toContainText('⇒ 170')
+  await expect(picture(page)).toHaveCount(0)
+})
