@@ -739,6 +739,55 @@ test('a leftover onclick string explains the new model', async ({ page }) => {
   await expect(output(page)).toContainText('onclick code strings were removed')
 })
 
+test('comments survive opening and saving a file', async ({ page }) => {
+  const source = `# My title
+#   aligned:  text
+
+@layers [core, fx]
+
+# About core
+@layer core {
+    # inside
+    fn f() = 1
+}
+
+# About fx
+@layer fx {
+    fn f() = 2
+}
+
+# About main
+f()`
+  const save = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as .layer file' }).click()])
+    return readFile((await download.path())!, 'utf8')
+  }
+  const open = async (text: string) => {
+    await page.locator('input[type=file]').setInputFiles({ name: 'notes.layer', mimeType: 'text/plain', buffer: Buffer.from(text) })
+    await expect(page.getByText(/^Opened notes/)).toBeVisible()
+  }
+  await openEditor(page)
+  const about = page.getByRole('group', { name: 'About this program' })
+  await expect(about).toHaveCount(0)
+  await open(source)
+  await expect(about).toContainText('My title')
+  const saved = await save()
+  for (const comment of source.split('\n').filter(l => l.includes('#'))) expect(saved).toContain(comment.trim())
+  expect(saved.startsWith('# My title\n#   aligned:  text\n\n@layers [core, fx]')).toBe(true)
+
+  // Saving what was saved changes nothing.
+  await open(saved)
+  expect(await save()).toBe(saved)
+
+  // The header can be edited; plain text is saved as comments.
+  await about.click()
+  await setCode(page, 'Another title')
+  await expect(about).toContainText('Another title')
+  await run(page)
+  await expect(output(page)).toContainText('⇒ 2')
+  expect((await save()).startsWith('# Another title\n\n@layers')).toBe(true)
+})
+
 test('the workspace survives a reload', async ({ page }) => {
   await openEditor(page)
   await openExample(page, /Interactive Calculator/)

@@ -55,7 +55,7 @@ export interface ConditionGridResult {
   errors: Issue[]
 }
 
-export type LayerId = string | 'main'
+export type LayerId = string | 'main' | 'header'
 
 export type BlendMode = 'override' | 'chain' | 'collect' | 'fallback'
 
@@ -199,6 +199,8 @@ export interface DescribeResult {
 export interface SplitResult {
   success: boolean
   errors: Issue[]
+  /** The comments at the top of the file. */
+  header?: string
   enabledLayers?: string[]
   /** Layer name → its condition's text (`env == "dev"`). */
   conditions?: Record<string, string>

@@ -1,6 +1,8 @@
 package sourcefile
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -311,5 +313,79 @@ f()
 	}
 	if strings.Join(file.EnabledLayers, ",") != "core,debug,perf,ui" {
 		t.Errorf("enabled layers %v", file.EnabledLayers)
+	}
+}
+
+func TestSplitKeepsComments(t *testing.T) {
+	file, err := Split(`# Title
+#   aligned:  text
+
+# About
+@layers [core, # the base
+         fx] # both
+# On core
+
+# { more
+@layer core { # inside
+    fn f() = 1
+} # end of core
+# On fx
+@layer<impure> fx { fn f() = 2 }
+# On main
+f()
+# Result: 2`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, c := range map[string][2]string{
+		"header": {file.Header, "# Title\n#   aligned:  text\n\n# About\n# the base\n# both"},
+		"core":   {file.Layers["core"], "# On core\n\n# { more\n\n# inside\nfn f() = 1\n# end of core"},
+		"fx":     {file.Layers["fx"], "# On fx\nfn f() = 2"},
+		"main":   {file.MainExpression, "# On main\nf()\n# Result: 2"},
+	} {
+		if c[0] != c[1] {
+			t.Errorf("%s:\n%s\nwant:\n%s", what, c[0], c[1])
+		}
+	}
+}
+
+func TestSplitHeaderWithoutDirective(t *testing.T) {
+	file, err := Split("# Title\n\n# On core\n@layer core { fn f() = 1 }\nf()")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.Header != "# Title" || file.Layers["core"] != "# On core\nfn f() = 1" {
+		t.Errorf("header %q, core %q", file.Header, file.Layers["core"])
+	}
+	// Without layers, everything is the main expression.
+	file, err = Split("# Title\n1 + 1")
+	if err != nil || file.Header != "" || file.MainExpression != "# Title\n1 + 1" {
+		t.Errorf("header %q, main %q (%v)", file.Header, file.MainExpression, err)
+	}
+}
+
+// Every comment of every example is in exactly one part.
+func TestSplitLosesNoCommentOfTheExamples(t *testing.T) {
+	files, err := filepath.Glob("../../../examples/*.layer")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no examples: %v", err)
+	}
+	for _, path := range files {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := Split(string(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := []string{file.Header, file.MainExpression}
+		for _, code := range file.Layers {
+			parts = append(parts, code)
+		}
+		all := strings.Join(parts, "\n")
+		if got, want := strings.Count(all, "#"), strings.Count(string(src), "#"); got != want {
+			t.Errorf("%s: %d # signs after splitting, %d before", filepath.Base(path), got, want)
+		}
 	}
 }

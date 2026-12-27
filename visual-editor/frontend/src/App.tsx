@@ -75,6 +75,8 @@ function App() {
   const [mainCode, setMainCode] = useState(saved?.mainCode ?? DEFAULT_MAIN)
   const [blend, setBlend] = useState<BlendSettings>(saved?.blend ?? DEFAULT_BLEND)
   const [projectName, setProjectName] = useState(saved?.projectName ?? '')
+  // The comments at the top of the file. They play no part in running it.
+  const [header, setHeader] = useState(saved?.header ?? '')
   // The condition variables set (the CLI's -D); the others are at their default.
   const [vars, setVars] = useState<Vars>(saved?.vars ?? {})
   const [variables, setVariables] = useState<ConditionVariable[]>([])
@@ -121,9 +123,9 @@ function App() {
 
   // ── Persistence ────────────────────────────────────────────────────────────
   useEffect(() => {
-    const t = setTimeout(() => saveWorkspace({ layers, mainCode, blend, projectName, vars }), 300)
+    const t = setTimeout(() => saveWorkspace({ layers, mainCode, blend, projectName, header, vars }), 300)
     return () => clearTimeout(t)
-  }, [layers, mainCode, blend, projectName, vars])
+  }, [layers, mainCode, blend, projectName, header, vars])
 
   useEffect(() => {
     document.title = projectName ? `${projectName} — Layer` : 'Layer Visual Editor'
@@ -412,6 +414,7 @@ function App() {
   const handleCodeChange = useCallback(
     (code: string) => {
       if (selectedLayerId === 'main') setMainCode(code)
+      else if (selectedLayerId === 'header') setHeader(code)
       else setLayers(prev => prev.map(l => (l.id === selectedLayerId ? { ...l, code } : l)))
     },
     [selectedLayerId],
@@ -526,6 +529,7 @@ function App() {
     setLiveIssues([])
     setLayers(project.layers)
     setMainCode(project.mainCode)
+    setHeader(project.header)
     setBlend(project.blend)
     setVars({})
     setVariables([])
@@ -547,7 +551,7 @@ function App() {
   }
 
   const handleSave = () => {
-    const blob = new Blob([serializeProject(layers, mainCode, blend)], { type: 'text/plain' })
+    const blob = new Blob([serializeProject(layers, mainCode, blend, header)], { type: 'text/plain' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -564,6 +568,7 @@ function App() {
     setSceneTime(0)
     setLayers(DEFAULT_LAYERS)
     setMainCode(DEFAULT_MAIN)
+    setHeader('')
     setBlend(DEFAULT_BLEND)
     setVars({})
     setVariables([])
@@ -577,12 +582,15 @@ function App() {
   }
 
   // ── Layout ─────────────────────────────────────────────────────────────────
-  const editorTitle = selectedLayer ? selectedLayer.name : 'main'
+  const editingHeader = selectedLayerId === 'header'
+  const editorTitle = selectedLayer ? selectedLayer.name : editingHeader ? 'about' : 'main'
   const selectedCondition = selectedLayer?.enabled && selectedLayer.condition ? conditionStates.find(c => c.layer === selectedLayer.name) : undefined
   const editorBadge = selectedLayer
     ? `${isLayerPure(selectedLayer) ? 'pure' : 'impure'} layer${selectedLayer.enabled ? '' : ' • hidden (not in @layers)'}${selectedCondition && !selectedCondition.active ? ` • off: its condition ${selectedCondition.error ? 'fails' : 'is false'}` : ''}`
-    : 'main expression — runs on top of the stack'
-  const bufferId = selectedLayer ? selectedLayer.id : 'main'
+    : editingHeader
+      ? 'comments at the top of the file'
+      : 'main expression — runs on top of the stack'
+  const bufferId = selectedLayer ? selectedLayer.id : editingHeader ? 'header' : 'main'
   const bufferIssues = issues.filter(i => i.target === bufferId)
 
   // While a layer's toggle is previewed, the output shows the preview run.
@@ -757,6 +765,7 @@ function App() {
           <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
             <LayerStack
               layers={layers}
+              header={header}
               selectedLayerId={selectedLayerId}
               errorCounts={errorCounts}
               onLayerSelect={setSelectedLayerId}
@@ -798,7 +807,7 @@ function App() {
               <Box sx={{ height: '100%', display: showGraph ? 'none' : 'block' }}>
                 <CodeEditor
                   bufferId={bufferId}
-                  code={selectedLayer ? selectedLayer.code : mainCode}
+                  code={selectedLayer ? selectedLayer.code : editingHeader ? header : mainCode}
                   title={editorTitle}
                   color={selectedLayer ? selectedLayer.color : '#455a64'}
                   badge={editorBadge}

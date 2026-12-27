@@ -482,6 +482,8 @@ function DiffLegend() {
 
 interface LayerStackProps {
   layers: Layer[]
+  /** The comments at the top of the file, shown as a card when there are some. */
+  header: string
   selectedLayerId: LayerId
   errorCounts: Record<string, number>
   onLayerSelect: (layerId: LayerId) => void
@@ -502,6 +504,7 @@ interface LayerStackProps {
 
 const LayerStack: React.FC<LayerStackProps> = ({
   layers,
+  header,
   selectedLayerId,
   errorCounts,
   onLayerSelect,
@@ -538,8 +541,32 @@ const LayerStack: React.FC<LayerStackProps> = ({
     ? computeLayerDiff(selectedLayer, layerBelow)
     : undefined
 
+  const about = header.replace(/^\s*#+ ?/gm, '').trim()
+
   return (
     <Box sx={{ p: 1.5 }}>
+      {(about || selectedLayerId === 'header') && (
+        <Card
+          role="group"
+          aria-label="About this program"
+          elevation={selectedLayerId === 'header' ? 4 : 1}
+          sx={{ cursor: 'pointer', mb: 1.5, border: selectedLayerId === 'header' ? 1.5 : 0, borderColor: 'primary.main' }}
+          onClick={() => onLayerSelect('header')}
+        >
+          <CardContent sx={{ p: 1.25, '&:last-child': { pb: 1.25 } }}>
+            <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
+              About
+            </Typography>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ fontSize: '0.7rem', lineHeight: 1.4, whiteSpace: 'pre-line', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical' }}
+            >
+              {about}
+            </Typography>
+          </CardContent>
+        </Card>
+      )}
       <Typography variant="subtitle1" sx={{ fontWeight: 600, fontSize: '0.95rem' }}>
         Layer Stack
       </Typography>

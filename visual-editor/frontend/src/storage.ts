@@ -10,6 +10,8 @@ export interface Workspace {
   mainCode: string
   blend: BlendSettings
   projectName: string
+  /** The comments at the top of the file. */
+  header: string
   /** The condition variables set (the others are at their default). */
   vars: Record<string, VarValue>
 }
@@ -28,6 +30,7 @@ export function loadWorkspace(): Workspace | null {
       mainCode: ws.mainCode,
       blend: ws.blend ?? { mode: ws.blendMode ?? 'override', perFunction: {} },
       projectName: ws.projectName ?? '',
+      header: ws.header ?? '',
       vars: ws.vars && typeof ws.vars === 'object' ? ws.vars : {},
     }
   } catch {

@@ -48,7 +48,8 @@ source → lexer (pkg/lexer) → parser (pkg/parser) → AST (pkg/ast)
        → Interpreter.Execute: evaluate the main expression
 pkg/runner   wraps the whole pipeline: Run / Describe → structured Result with located Issues,
              never panics. Used by cmd/layer, cmd/wasm and tests.
-pkg/sourcefile  splits a .layer file into editor parts (layers, conditions, purity, blend mode, main).
+pkg/sourcefile  splits a .layer file into editor parts (header comments, layers with the comments above them,
+             conditions, purity, blend mode, main). Uses lexer.TokenizeWithComments; no comment may be lost.
 pkg/layers   LayerContext: layer order, per-layer definitions, purity flags, blend mode.
 ```
 
