@@ -1876,6 +1876,8 @@ fn map(f, list) =
 
 ### Arithmetic
 - `+`, `-`, `*`, `/`, `%`, `^`
+- Two integers give an integer when the result is one that fits in 64 bits, else a float: `6 / 3` is `2`, `7 / 2` is
+  `3.5`, `1 / 0` is `+Inf`. `to_int` fails on a number that is out of range.
 
 ### Comparison
 - `==`, `!=`, `<`, `>`, `<=`, `>=`
