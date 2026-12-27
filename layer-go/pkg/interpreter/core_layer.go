@@ -89,9 +89,11 @@ func makePlusOp() func(...interface{}) (interface{}, error) {
 
 		result := *a + *b
 
-		// Return int64 if both inputs were integers and result is whole
-		if isInt(args[0]) && isInt(args[1]) && result == math.Floor(result) {
-			return int64(result), nil
+		// Integers give an integer when the result is one
+		if isInt(args[0]) && isInt(args[1]) {
+			if n, ok := wholeNumber(result); ok {
+				return n, nil
+			}
 		}
 
 		return result, nil
@@ -113,9 +115,11 @@ func makeNumericOp(name string, op func(float64, float64) float64) func(...inter
 
 		result := op(*a, *b)
 
-		// Return int64 if both inputs were integers and result is whole
-		if isInt(args[0]) && isInt(args[1]) && result == math.Floor(result) {
-			return int64(result), nil
+		// Integers give an integer when the result is one
+		if isInt(args[0]) && isInt(args[1]) {
+			if n, ok := wholeNumber(result); ok {
+				return n, nil
+			}
 		}
 
 		return result, nil
@@ -372,6 +376,15 @@ func toFloat64Safe(val interface{}) *float64 {
 	}
 }
 
+// wholeNumber converts f to an integer when it is one that fits. Converting
+// any other float (infinity, NaN, 2^64) gives an unrelated number in Go.
+func wholeNumber(f float64) (int64, bool) {
+	if f != math.Floor(f) || f < -(1<<63) || f >= 1<<63 {
+		return 0, false
+	}
+	return int64(f), true
+}
+
 func isInt(val interface{}) bool {
 	_, ok := val.(int64)
 	if ok {
@@ -541,7 +554,11 @@ func makeToIntFunc() func(...interface{}) (interface{}, error) {
 		case int:
 			return int64(v), nil
 		case float64:
-			return int64(v), nil
+			n, ok := wholeNumber(math.Trunc(v))
+			if !ok {
+				return nil, fmt.Errorf("cannot convert %s to an integer: it is out of range", Show(v))
+			}
+			return n, nil
 		case string:
 			// Simple string to int parser
 			result, err := parseInt(v)
