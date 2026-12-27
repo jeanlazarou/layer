@@ -148,12 +148,20 @@ export function describeLocation(issue: LocatedIssue, layers: Layer[]): string {
   return `${name}:${issue.targetLine}:${issue.targetColumn}`
 }
 
-/** Serialize the whole editor state as a .layer file. */
-export function serializeProject(layers: Layer[], mainCode: string, blend: BlendSettings): string {
-  return buildProgram(layers, mainCode, blend, {
+/** The header of a file saved without one of its own. */
+const SAVED_BY = '# Layer program — saved by the Layer Visual Editor'
+
+/**
+ * Serialize the whole editor state as a .layer file. The header is free text
+ * in the editor: lines that aren't comments become comments.
+ */
+export function serializeProject(layers: Layer[], mainCode: string, blend: BlendSettings, header: string): string {
+  const comments = header.trim() ? header.trimEnd().split('\n').map(l => (!l.trim() || l.trimStart().startsWith('#') ? l : `# ${l}`)) : [SAVED_BY]
+  const trimmed = layers.map(l => ({ ...l, code: l.code.trimEnd() }))
+  return buildProgram(trimmed, mainCode, blend, {
     includeDisabled: true,
     indent: 4,
-    header: ['# Layer program — saved by the Layer Visual Editor', ''],
+    header: [...comments, ''],
   }).source + '\n'
 }
 
@@ -161,6 +169,8 @@ export interface Project {
   layers: Layer[]
   mainCode: string
   blend: BlendSettings
+  /** The comments at the top of the file. */
+  header: string
 }
 
 /**
@@ -198,5 +208,5 @@ export function projectFromSplit(split: SplitResult): Project {
   const perFunction: Record<string, BlendMode> = {}
   for (const [name, mode] of Object.entries(split.blendModes ?? {})) if (isBlendMode(mode)) perFunction[name] = mode
   const blend: BlendSettings = { mode: isBlendMode(split.blendMode) ? split.blendMode : 'override', perFunction }
-  return { layers: normalizeOrder(layers), mainCode: split.mainExpression ?? '', blend }
+  return { layers: normalizeOrder(layers), mainCode: split.mainExpression ?? '', blend, header: !split.header || split.header === SAVED_BY ? '' : split.header }
 }

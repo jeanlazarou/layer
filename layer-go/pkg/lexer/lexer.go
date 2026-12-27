@@ -8,12 +8,13 @@ import (
 
 // Lexer tokenizes Layer source code
 type Lexer struct {
-	source string
-	pos    int
-	line   int
-	column int
-	tokens []Token
-	runes  []rune
+	source       string
+	pos          int
+	line         int
+	column       int
+	tokens       []Token
+	runes        []rune
+	keepComments bool
 }
 
 // Keywords maps keyword strings to their token types
@@ -314,7 +315,9 @@ func (l *Lexer) Tokenize() ([]Token, error) {
 
 		// Comments
 		if char == '#' {
-			l.readComment() // Skip comments
+			if comment := l.readComment(); l.keepComments {
+				l.tokens = append(l.tokens, comment)
+			}
 			continue
 		}
 
@@ -445,5 +448,13 @@ func (l *Lexer) Tokenize() ([]Token, error) {
 // Tokenize is a convenience function to tokenize source code
 func Tokenize(source string) ([]Token, error) {
 	lexer := NewLexer(source)
+	return lexer.Tokenize()
+}
+
+// TokenizeWithComments is Tokenize, with the comments among the tokens (the
+// parser skips them).
+func TokenizeWithComments(source string) ([]Token, error) {
+	lexer := NewLexer(source)
+	lexer.keepComments = true
 	return lexer.Tokenize()
 }

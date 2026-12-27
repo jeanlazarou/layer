@@ -15,6 +15,10 @@ import (
 
 // File is the result of splitting a .layer source file.
 type File struct {
+	// Header holds the comments at the top of the file: those before and
+	// inside the @layers directive or, without one, those set apart by a
+	// blank line from the first @layer block.
+	Header string `json:"header"`
 	// EnabledLayers holds the layer names from the @layers directive, in
 	// declaration order (conditional entries are included by name).
 	EnabledLayers []string `json:"enabledLayers"`
@@ -25,7 +29,8 @@ type File struct {
 	// DeclaredLayers holds the names of all @layer blocks in source order,
 	// including blocks not listed in @layers (inactive layers).
 	DeclaredLayers []string `json:"declaredLayers"`
-	// Layers maps each @layer block name to its dedented body source.
+	// Layers maps each @layer block name to its dedented body source. The
+	// comments written above the block come first.
 	Layers map[string]string `json:"layers"`
 	// Purity maps a layer name to its explicit annotation ("pure" or
 	// "impure") when the block was written as @layer<...> name.
@@ -43,7 +48,7 @@ type File struct {
 // Split parses source and returns its components. The source must be a
 // valid Layer program; lexer or parser errors are returned as-is.
 func Split(source string) (*File, error) {
-	tokens, err := lexer.Tokenize(source)
+	tokens, err := lexer.TokenizeWithComments(source)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +107,38 @@ func Split(source string) (*File, error) {
 	// Walk tokens to find @layer <name> { ... } blocks and slice their
 	// bodies out of the original source.
 	mainStart := 0
+	// comments returns the comments among tokens as written, one per line.
+	// Blank lines between them are kept (as one).
+	comments := func(tokens []lexer.Token) string {
+		var b strings.Builder
+		last := 0
+		for _, t := range tokens {
+			if t.Type != lexer.COMMENT {
+				continue
+			}
+			if last > 0 {
+				b.WriteString("\n")
+				if t.Line > last+1 {
+					b.WriteString("\n")
+				}
+			}
+			text, _, _ := strings.Cut(string(runes[offsetOf(t):]), "\n")
+			b.WriteString(strings.TrimRightFunc(text, unicode.IsSpace))
+			last = t.Line
+		}
+		return b.String()
+	}
+	var header []string
+	lastLayer := "" // the block before the current one
+	after := 0      // the first token after the previous block or directive
+	// Comments on the line where a block or the directive ends belong to it.
+	trailing := func() string {
+		from := after
+		for from > 0 && after < len(tokens) && tokens[after].Type == lexer.COMMENT && tokens[after].Line == tokens[from-1].Line {
+			after++
+		}
+		return comments(tokens[from:after])
+	}
 	for i := 0; i < len(tokens); i++ {
 		if tokens[i].Type != lexer.AT {
 			continue
@@ -115,6 +152,8 @@ func Split(source string) (*File, error) {
 			// Skip past the directive so a file with no @layer blocks
 			// reports only the trailing code as its main expression.
 			if end := directiveEnd(tokens, i); end > 0 {
+				header = append(header, comments(tokens[after:i]), comments(tokens[i:end]))
+				after = end + 1
 				if pos := offsetOf(tokens[end]) + tokenWidth(tokens[end]); pos > mainStart {
 					mainStart = pos
 				}
@@ -129,7 +168,27 @@ func Split(source string) (*File, error) {
 			}
 			name, _ := nameTok.Value.(string)
 			body := string(runes[offsetOf(tokens[brace])+1 : offsetOf(tokens[closing])])
-			file.Layers[name] = dedent(body)
+			if text := trailing(); lastLayer != "" {
+				file.Layers[lastLayer] = joinComments(file.Layers[lastLayer], text)
+			} else {
+				header = append(header, text)
+			}
+			above := comments(tokens[after:brace])
+			if program.LayersDirective == nil && lastLayer == "" {
+				if cut := strings.LastIndex(above, "\n\n"); cut >= 0 {
+					header, above = append(header, above[:cut]), above[cut+2:]
+				}
+			}
+			code := dedent(body)
+			// A comment beside the opening brace has no indentation to share.
+			if first, rest, more := strings.Cut(body, "\n"); more && strings.HasPrefix(strings.TrimSpace(first), "#") {
+				code = joinComments(strings.TrimSpace(first), dedent(rest))
+			}
+			if above != "" && strings.HasPrefix(code, "#") {
+				above += "\n" // keep them apart from the block's own comments
+			}
+			file.Layers[name] = joinComments(above, code)
+			lastLayer, after = name, closing+1
 			if pos := offsetOf(tokens[closing]) + 1; pos > mainStart {
 				mainStart = pos
 			}
@@ -137,11 +196,23 @@ func Split(source string) (*File, error) {
 		}
 	}
 
+	file.Header = joinComments(header...)
 	if mainStart < len(runes) {
 		file.MainExpression = strings.TrimSpace(string(runes[mainStart:]))
 	}
 
 	return file, nil
+}
+
+// joinComments puts the non-empty parts under each other.
+func joinComments(parts ...string) string {
+	var kept []string
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, "\n")
 }
 
 // nextSignificant inspects the tokens after an AT token and, for @layer

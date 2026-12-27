@@ -76,7 +76,8 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
   `fn factorial(n) = debug.factorial(n)`: it answers in its place and does the same until you edit it
   (impure when the wrapped layer is).
 - **Examples** menu with every program from [`examples/`](../examples/), plus **Open/Save** of `.layer`
-  files (Save keeps hidden layers). Your work is also kept in the browser's localStorage between visits.
+  files (Save keeps hidden layers and comments: those above a layer move to the top of its code, and those at
+  the top of the file are in the **About** card). Your work is also kept in the browser's localStorage between visits.
 - **Interactive apps.** When the main expression returns `app({init, update, view})`, the Output panel runs
   it live with a model/message inspector (see below); a plain component is shown as a static UI.
 
