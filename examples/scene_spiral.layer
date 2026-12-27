@@ -1,0 +1,47 @@
+# Spiral
+# 300 dots and one angle. Scrub the 2.4 in core: a hundredth changes everything.
+
+@layers [core, ui, rainbow, breathe, swirl, beat if t % 2 < 0.25] blend: {effect: chain}
+
+@layer core {
+    # Hold ⌥/Alt over the number and drag sideways. 2.39996 is a sunflower.
+    fn angle() = 2.4
+
+    fn dot(i) =
+        let r = 12 * sqrt(i) in
+        circle({x: cos(i * angle()) * r, y: sin(i * angle()) * r, size: 2 + i / 60, light: 90})
+
+    fn effect(shapes, t) = shapes
+
+    # How far a dot is from the centre.
+    fn distance(s) = sqrt(s.x * s.x + s.y * s.y)
+}
+
+@layer rainbow {
+    fn effect(shapes, t) = map(λ(s) -> {s | hue: distance(s) * 1.5 - t * 60, sat: 90, light: 62}, shapes)
+}
+
+@layer breathe {
+    fn effect(shapes, t) = map(λ(s) -> {s | scale: s.scale * (1 + 0.6 * sin(distance(s) / 25 - t * 3))}, shapes)
+}
+
+@layer swirl {
+    fn turn(s, a) = {s | x: s.x * cos(a) - s.y * sin(a), y: s.x * sin(a) + s.y * cos(a)}
+
+    fn effect(shapes, t) = map(λ(s) -> turn(s, sin(t / 2) * distance(s) / 120), shapes)
+}
+
+@layer beat {
+    # On for a quarter of a second, every 2 seconds.
+    fn effect(shapes, t) = map(λ(s) -> {s | x: s.x * 1.12, y: s.y * 1.12, glow: 14}, shapes)
+}
+
+# Hidden: click its eye.
+@layer squares {
+    fn effect(shapes, t) =
+        map(λ(s) -> {rect({x: s.x, y: s.y, width: 14, height: 14, hue: s.hue, sat: s.sat, light: s.light}) | scale: s.scale, rotate: distance(s) / 40 + t}, shapes)
+}
+
+scene({duration: 24, background: {hue: 280, sat: 40, light: 6}, shapes: effect(map(dot, range(300)), t)})
+
+# Define: t=3

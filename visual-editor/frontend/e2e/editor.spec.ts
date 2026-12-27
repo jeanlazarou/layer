@@ -1,11 +1,21 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-// Each test starts from a fresh browser context, so the editor shows the
-// default project (debug wrapping core.factorial) and localStorage is empty.
+// Each test starts from a fresh browser context: localStorage is empty and the
+// editor opens on a picture. Most tests then start a new project, which is the
+// default one (debug wrapping core.factorial).
 
-/** Open the editor and wait for the interpreter-backed UI and Monaco. */
+/** Open the editor on the default project. */
 async function openEditor(page: Page) {
+  await visitEditor(page)
+  await expect(page.getByRole('region', { name: 'Picture' })).toBeVisible()
+  page.once('dialog', dialog => void dialog.accept())
+  await page.getByRole('button', { name: 'New project' }).click()
+  await expect(page.getByText('> Ready.')).toBeVisible()
+}
+
+/** Go to the editor and wait for the interpreter-backed UI and Monaco. */
+async function visitEditor(page: Page) {
   await page.goto('./')
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeVisible()
   await page.waitForFunction(() => {
@@ -41,7 +51,7 @@ async function run(page: Page) {
 
 async function openExample(page: Page, title: RegExp) {
   await page.getByRole('button', { name: 'Examples' }).click()
-  await page.getByRole('menuitem', { name: title }).click()
+  await page.getByRole('dialog', { name: 'Examples' }).getByRole('button', { name: title }).click()
   await expect(page.getByText(/^Opened /)).toBeVisible()
 }
 
@@ -833,12 +843,6 @@ test('toolbar tooltips get out of the way when their menu opens', async ({ page 
   await page.waitForTimeout(300)
   await expect(tooltip('Blend mode')).toBeHidden()
 
-  const examples = page.getByRole('button', { name: 'Examples' })
-  await examples.hover()
-  await expect(tooltip('Examples')).toBeVisible()
-  await examples.click()
-  await expect(page.getByText('Opening an example replaces the current project.')).toBeVisible()
-  await expect(tooltip('Examples')).toBeHidden()
 })
 
 // ── Pictures ─────────────────────────────────────────────────────────────────
@@ -847,10 +851,9 @@ const picture = (page: Page) => page.getByRole('region', { name: 'Picture' })
 const shapes = (page: Page, n: number) => picture(page).getByRole('img', { name: `Picture of ${n} shapes` })
 const time = async (page: Page) => Number((await picture(page).getByLabel('t', { exact: true }).innerText()).replace('t = ', ''))
 
+/** The editor starts on it. */
 async function openPicture(page: Page) {
-  await openEditor(page)
-  await page.getByRole('button', { name: 'Examples' }).click()
-  await page.getByRole('menuitem', { name: /^Lyrics/ }).click()
+  await visitEditor(page)
   await expect(picture(page)).toBeVisible()
 }
 
@@ -860,6 +863,23 @@ async function pauseAtStart(page: Page, count = 170) {
   await page.getByRole('button', { name: 'Back to the start' }).click()
   await expect(shapes(page, count)).toBeVisible()
 }
+
+test('examples are grouped in a dialog, and pictures show what they draw', async ({ page }) => {
+  await openEditor(page)
+  await page.getByRole('button', { name: 'Examples' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Examples' })
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Pictures', 'Apps', 'Combining layers', 'Language basics'])
+  await expect(dialog.getByRole('region', { name: 'Pictures' }).locator('canvas')).toHaveCount(5)
+  await expect(dialog.getByRole('region', { name: 'Apps' }).getByRole('button', { name: /^Todo list/ })).toBeVisible()
+
+  await dialog.getByRole('button', { name: 'Spiral' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(shapes(page, 300)).toBeVisible()
+  // Another kind of result brings the output and the resolution panel back.
+  await openExample(page, /^Factorial/)
+  await expect(picture(page)).toHaveCount(0)
+  await expect(page.getByText('Who answers each call?')).toBeVisible()
+})
 
 test('a picture plays when opened, and its layers switch from the stack, the buttons and the keys', async ({ page }) => {
   await openPicture(page)

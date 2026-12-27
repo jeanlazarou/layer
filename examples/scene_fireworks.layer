@@ -1,0 +1,74 @@
+# Fireworks
+# Gravity, wind and glitter are layers: take gravity away and the sparks float.
+
+@layers [core, ui, sky, rockets, sparks, gravity, glitter, trails] blend: {paint: collect, effect: chain}
+
+@layer core {
+    fn paint(t) = []
+    fn effect(shapes, t) = shapes
+    fn picture(t) = effect(flatten(reverse(paint(t))), t)
+
+    # A rocket leaves every 0.8 seconds, climbs for 1 second, then bursts.
+    fn started(t) = floor(t / 0.8)
+    fn age(k, t) = t - k * 0.8
+    fn burst_x(k) = random(k, 1) * 560 - 280
+    fn burst_y(k) = random(k, 2) * 150 - 160
+    fn color(k) = floor(random(k, 3) * 360)
+
+    # How far a spark has moved down after some seconds: nowhere, for now.
+    fn fall(seconds) = 0
+}
+
+@layer sky {
+    fn paint(t) = map(λ(i) -> circle({x: random(i, 7) * 800 - 400, y: random(i, 8) * 450 - 225, size: 1, alpha: 0.4}), range(60))
+}
+
+@layer rockets {
+    fn rocket(k, t) =
+        let a = age(k, t) in
+        if a > 1 then []
+        else [circle({x: burst_x(k), y: 230 + (burst_y(k) - 230) * sin(a * 1.57), size: 2.5, hue: 45, sat: 90, light: 75, glow: 10})]
+
+    fn paint(t) = map(λ(k) -> if k < 0 then [] else rocket(k, t), range(started(t) - 1, started(t) + 1))
+}
+
+@layer sparks {
+    # No memory needed: a spark's place follows from the time since its burst.
+    fn spark(k, i, s) =
+        let a = i * 2.4 in
+        let speed = 40 + 150 * random(k, i) in
+        let reach = speed * (1 - 1 / (1 + 2 * s)) in
+        circle({x: burst_x(k) + cos(a) * reach, y: burst_y(k) + sin(a) * reach + fall(s),
+                size: 3, hue: color(k) + 30 * random(i), sat: 95, light: 65, alpha: 1 - s / 2.2, glow: 8})
+
+    fn burst(k, s) = if k < 0 or s < 0 or s > 2.2 then [] else map(λ(i) -> spark(k, i, s), range(70))
+
+    fn paint(t) = map(λ(k) -> burst(k, age(k, t) - 1), range(started(t) - 4, started(t) + 1))
+}
+
+@layer gravity {
+    # Replaces core.fall. Change the 45, or hide this layer.
+    fn fall(seconds) = 45 * seconds * seconds
+}
+
+@layer glitter {
+    fn effect(shapes, t) = map(λ(s) -> {s | light: s.light + 30 * (random(floor(s.x), floor(t * 15)) - 0.5)}, shapes)
+}
+
+@layer trails {
+    # Each spark, once more, a little lower and fainter.
+    fn copy(k, shapes) =
+        map(λ(s) -> {s | x: s.x * (1 - k * 0.012), y: s.y + k * 5, scale: 1 - k * 0.2, alpha: s.alpha * 0.4, glow: 0},
+            filter(λ(s) -> s.glow > 0, shapes))
+
+    fn effect(shapes, t) = flatten([copy(2, shapes), copy(1, shapes), shapes])
+}
+
+# Hidden: click its eye.
+@layer wind {
+    fn effect(shapes, t) = map(λ(s) -> {s | x: s.x + (225 - s.y) * 0.25 * sin(t)}, shapes)
+}
+
+scene({duration: 24, background: {hue: 235, sat: 50, light: 5}, shapes: picture(t)})
+
+# Define: t=6.7

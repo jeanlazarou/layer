@@ -32,7 +32,7 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
   (strings offer the values they are compared with). With two numeric variables, a **pad** over them paints
   where each conditional layer is on: drag the point (or use the arrow keys) to set both, and the program
   re-runs as it moves; hover to see what a point would turn on. Try *Conditional layers: shipping prices*
-  in the Examples menu.
+  in the examples.
 - **Scrub numbers.** Hold **⌥/Alt** over a number literal in the code and drag sideways to change it (Shift:
   steps of 10; decimals are kept). The program re-runs as the number changes, so the output (or a running
   app's view) follows the drag; after a run slower than 150 ms it waits for the release instead, since
@@ -75,15 +75,16 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
   why. Wrapping adds a layer just above the definition, `wrap_factorial` with
   `fn factorial(n) = debug.factorial(n)`: it answers in its place and does the same until you edit it
   (impure when the wrapped layer is).
-- **Examples** menu with every program from [`examples/`](../examples/), plus **Open/Save** of `.layer`
-  files (Save keeps hidden layers and comments: those above a layer move to the top of its code, and those at
+- **Examples** opens a dialog with every program from [`examples/`](../examples/), in four groups: pictures
+  (each drawn by running it), apps, combining layers, language basics. The first visit starts on a picture,
+  *Lyrics*; **New project** gives a short factorial. **Open/Save** read and write `.layer` files (Save keeps hidden layers and comments: those above a layer move to the top of its code, and those at
   the top of the file are in the **About** card). Your work is also kept in the browser's localStorage between visits.
 - **Interactive apps.** When the main expression returns `app({init, update, view})`, the Output panel runs
   it live with a model/message inspector (see below); a plain component is shown as a static UI.
 
 ## Pictures (prototype)
 
-When the main expression returns `scene({shapes: [...]})` (try *Lyrics* in the Examples menu), the picture takes
+When the main expression returns `scene({shapes: [...]})` (*Lyrics* and the other pictures in the examples), the picture takes
 the place of the output panel, beside the code, and plays as soon as it is opened. The program runs once per
 frame with the time as `t`, so every edit, scrubbed number, reordered layer or hovered eye shows at once.
 While the code is broken, the last version that ran keeps playing.
@@ -122,8 +123,8 @@ frontend/src/
   scene.ts                    a picture's data, drawn on a canvas
   graph.ts                    program graph: nodes/cords from describeLayer, focus, layout, cord routing
   repatch.ts                  edits from the graph: re-patch a reference, add a pass-through, wrap in a layer
-  defaults.ts                 the project shown on first visit
-  examples.ts                 bundles ../../examples/*.layer
+  defaults.ts                 the project New project gives
+  examples.ts                 bundles ../../examples/*.layer, their categories, the one a first visit opens
   storage.ts                  localStorage workspace
   language/layerLanguage.ts   Monaco syntax highlighting + completion for Layer
   language/numberScrub.ts     ⌥/Alt + drag on number literals (scrubbing)
@@ -141,6 +142,7 @@ frontend/src/
     SceneCanvas.tsx           a still picture inside a view
     XYPad.tsx                 the ui layer's xy_pad (UIPreview renders it)
     ScrubNumber.tsx           a number changed by dragging sideways (graph depth)
+    ExamplesDialog.tsx        the examples by category, with drawn thumbnails for the pictures
     HelpDialog.tsx
   wasm/
     layerWasm.ts              loads public/layer.wasm; typed run/describe/split calls

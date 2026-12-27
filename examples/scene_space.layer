@@ -1,0 +1,59 @@
+# Through the stars
+# The warp layer only replaces two numbers, and only for part of the time.
+
+@layers [core, ui, stars, planet, streaks, roll, warp if t % 10 > 6] blend: {paint: collect, effect: chain}
+
+@layer core {
+    fn paint(t) = []
+    fn effect(shapes, t) = shapes
+    fn picture(t) = effect(flatten(reverse(paint(t))), t)
+
+    # What warp changes: the length of the streaks and their colour.
+    fn streak() = 0.03
+    fn tint() = 210
+}
+
+@layer stars {
+    # near goes from 0 (far away) to 1 (passing by), then starts again.
+    fn star(i, t) =
+        let near = (random(i, 3) + t * 0.25) % 1 in
+        let k = 0.12 / (1.02 - near) in
+        circle({x: (random(i, 1) - 0.5) * 1600 * k, y: (random(i, 2) - 0.5) * 1000 * k, size: 0.6 + k * 0.7,
+                hue: tint(), sat: 70, light: 88, alpha: min(1, near * 2)})
+
+    fn paint(t) = map(λ(i) -> star(i, t), range(260))
+}
+
+@layer planet {
+    fn paint(t) =
+        let y = 40 + 12 * sin(t / 3) in
+        [circle({x: 190, y: y, size: 62, hue: 18, sat: 60, light: 45, glow: 20}),
+         circle({x: 178, y: y - 10, size: 48, hue: 24, sat: 65, light: 55, alpha: 0.6}),
+         rect({x: 190, y: y, width: 210, height: 5, hue: 40, sat: 50, light: 75, alpha: 0.8, rotate: 0 - 0.3})]
+}
+
+@layer streaks {
+    fn small(s) = s.shape == "circle" and s.size < 20
+
+    # Small circles become lines that point away from the centre.
+    fn effect(shapes, t) =
+        map(λ(s) -> if small(s)
+                    then line({x: s.x, y: s.y, dx: s.x * streak(), dy: s.y * streak(), thickness: s.size * 1.6,
+                               hue: s.hue, sat: s.sat, light: s.light, alpha: s.alpha})
+                    else s, shapes)
+}
+
+@layer roll {
+    fn effect(shapes, t) =
+        let a = 0.25 * sin(t / 4) in
+        map(λ(s) -> {s | x: s.x * cos(a) - s.y * sin(a), y: s.x * sin(a) + s.y * cos(a), rotate: s.rotate + a}, shapes)
+}
+
+@layer warp {
+    fn streak() = 0.45
+    fn tint() = 190 + 60 * sin(t * 5)
+}
+
+scene({duration: 20, background: {hue: 230, sat: 60, light: 4}, shapes: picture(t)})
+
+# Define: t=7.5

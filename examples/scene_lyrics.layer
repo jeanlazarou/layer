@@ -1,5 +1,5 @@
 # Lyrics — a moving picture made of layers
-# Press play, then switch layers on and off, or drag them into another order.
+# Switch layers on and off under the picture, or drag them into another order on the left.
 
 @layers [core, ui, stars, words, wave, echo, neon, glitch if t % 8 > 6.5] blend: {paint: collect, effect: chain}
 
