@@ -988,7 +988,7 @@ Each layer in the `@layers` list can carry an optional `if <expr>` guard. When t
 ### Semantics
 
 - A disabled layer leaves **no trace** in the layer stack — `@which`, `@inspect`, and explicit layer access (e.g., `debug.fn`) will not find it.
-- Conditions are evaluated in the interpreter's initial environment, so any variable set via the host API (e.g., `SetVar`) is visible. On the command line, `-D name=value` sets one; a condition reading a variable that has no value is a runtime error. The visual editor lists the variables the conditions read and gives each a value, starting at the first value a condition compares it with (see `examples/conditional_shipping.layer`).
+- Conditions are evaluated in the interpreter's initial environment, so any variable set via the host API (e.g., `SetVar`) is visible. On the command line, `-D name=value` sets one; a condition that needs a variable without a value is a runtime error (`and`/`or` skip a right side they don't need). The visual editor lists the variables the conditions read and gives each a value, starting at the first value a condition compares it with (see `examples/conditional_shipping.layer`).
 - If all conditional layers are disabled, the program continues with only the unconditional layers.
 
 ### Use Cases
@@ -1884,6 +1884,8 @@ fn map(f, list) =
 
 ### Logic
 - `and`, `or`, `not`
+- `and` and `or` evaluate their right side only when the left one doesn't decide the result:
+  `s.shape == "circle" and s.size < 20` is `false` for a shape without a `size`. Both sides must be booleans.
 
 ### Numbers
 - `sin(x)`, `cos(x)` (radians), `sqrt(x)`, `abs(x)`, `min(a, b)`, `max(a, b)`

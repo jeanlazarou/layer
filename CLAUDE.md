@@ -60,6 +60,8 @@ Key interpreter files (`layer-go/pkg/interpreter/`):
 - `describe.go` — stack/resolution description and call graph (references + the layers answering each +
   every use's position, via the checker's `onRef` hook), used by the editor's "who answers each call?" panel
   and program graph
+- `env.go` — local scopes: `Env` is an immutable linked list (`bind` adds a name in front, `nil` = top level), so
+  closures share it instead of copying maps
 - `limits_js.go` / `limits_other.go` — recursion limits; under WASM, deep calls hop goroutines (see below)
 - `core_layer.go`, `debug_layer.go`, `ui_layer.go`, `data_layer_native.go` / `data_layer_wasm.go` — built-ins
 
@@ -67,6 +69,11 @@ Key interpreter files (`layer-go/pkg/interpreter/`):
 
 - **Resolution**: unqualified names resolve top-down through active layers (open recursion — recursive calls
   re-enter the top of the stack). `core.f(x)` targets one layer. `core` is always the bottom layer.
+- **Speed**: pictures run the program once per frame. Name resolution is cached (`LayerContext.Resolve`, cleared
+  by every change to the stack: keep it so when adding one) and arithmetic on two numbers skips the layer lookup
+  (`numberOp` in core_layer.go must agree with the operators defined there; a test compares them). Measure with
+  `go test ./pkg/runner -bench Scene -run xxx`.
+- **`and` / `or` short-circuit** in `Eval`, before the operator lookup; the static checks still walk both sides.
 - **Activation**: with an `@layers [...]` directive, only listed layers are active; a declared but unlisted
   `@layer x { }` block is inactive (the editor's "hidden" layers). Without a directive, all declared layers are
   active. Conditions (`debug if env == "dev"`) are evaluated at load time from `SetVar` / CLI `-D` values.

@@ -194,7 +194,7 @@ let person = {name: "Alice", age: 30} in
 The core layer is always enabled and provides:
 - Arithmetic: `+`, `-`, `*`, `/`, `%`, `^`
 - Comparison: `==`, `!=`, `<`, `>`, `<=`, `>=`
-- Logic: `and`, `or`, `not`
+- Logic: `and`, `or`, `not` (`and`/`or` skip the right side when the left one decides)
 - Lists, strings, and more
 
 ### The Debug Layer

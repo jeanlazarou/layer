@@ -34,7 +34,18 @@ func EncodeData(v interface{}) (string, error) {
 	return b.String(), nil
 }
 
-func encodeData(b *strings.Builder, v interface{}, path string) error {
+// dataError is a part of a value that isn't plain data. path leads to it
+// from the value being encoded ("[2].x"), built as the error travels up.
+type dataError struct{ path, problem string }
+
+func encodeData(b *strings.Builder, v interface{}, root string) error {
+	if e := encodeValue(b, v); e != nil {
+		return fmt.Errorf("%s%s is %s", root, e.path, e.problem)
+	}
+	return nil
+}
+
+func encodeValue(b *strings.Builder, v interface{}) *dataError {
 	switch x := v.(type) {
 	case nil:
 		b.WriteString("null")
@@ -46,7 +57,7 @@ func encodeData(b *strings.Builder, v interface{}, path string) error {
 		b.WriteString(strconv.Itoa(x))
 	case float64:
 		if math.IsNaN(x) || math.IsInf(x, 0) {
-			return fmt.Errorf("%s is %v, which plain data cannot represent", path, x)
+			return &dataError{problem: fmt.Sprintf("%v, which plain data cannot represent", x)}
 		}
 		s := strconv.FormatFloat(x, 'g', -1, 64)
 		if !strings.ContainsAny(s, ".eE") {
@@ -61,8 +72,9 @@ func encodeData(b *strings.Builder, v interface{}, path string) error {
 			if idx > 0 {
 				b.WriteByte(',')
 			}
-			if err := encodeData(b, elem, fmt.Sprintf("%s[%d]", path, idx)); err != nil {
-				return err
+			if e := encodeValue(b, elem); e != nil {
+				e.path = fmt.Sprintf("[%d]%s", idx, e.path)
+				return e
 			}
 		}
 		b.WriteByte(']')
@@ -79,13 +91,14 @@ func encodeData(b *strings.Builder, v interface{}, path string) error {
 			}
 			b.WriteString(quoteJSON(k))
 			b.WriteByte(':')
-			if err := encodeData(b, x[k], path+"."+k); err != nil {
-				return err
+			if e := encodeValue(b, x[k]); e != nil {
+				e.path = "." + k + e.path
+				return e
 			}
 		}
 		b.WriteByte('}')
 	default:
-		return fmt.Errorf("%s is a %s, but only plain data (records, lists, strings, numbers, booleans) is allowed", path, typeName(v))
+		return &dataError{problem: fmt.Sprintf("a %s, but only plain data (records, lists, strings, numbers, booleans) is allowed", typeName(v))}
 	}
 	return nil
 }

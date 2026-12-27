@@ -204,7 +204,7 @@ func (i *Interpreter) ConditionStates(program *ast.Program) []ConditionState {
 
 // evalCondition evaluates the condition of an @layers entry.
 func (i *Interpreter) evalCondition(entry ast.LayerEntry) (bool, error) {
-	result, err := i.Eval(entry.Condition, i.localEnv)
+	result, err := i.Eval(entry.Condition, nil)
 	if err != nil {
 		return false, fmt.Errorf("error evaluating condition for layer '%s': %w", entry.Name, err)
 	}
