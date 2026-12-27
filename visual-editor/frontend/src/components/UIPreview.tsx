@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Box, Typography, Button, TextField } from '@mui/material'
 import XYPad, { type PadDrag } from './XYPad'
 import SceneCanvas from './SceneCanvas'
+import type { Scene } from '../scene'
 
 interface UIPreviewProps {
   /** XML produced by the ui layer (an app's current view, or a static UI). */
@@ -146,7 +147,7 @@ const UIPreview: React.FC<UIPreviewProps> = ({ xmlContent, onMessage, onPadDrag 
       case 'xy_pad':
         return <XYPad key={key} props={props} onMessage={onMessage} onDrag={onPadDrag} />
       case 'scene':
-        return <SceneCanvas key={key} data={props.data} />
+        return <SceneCanvas key={key} scene={JSON.parse(props.data) as Scene} />
       case 'container': {
         const horizontal = props.layout === 'horizontal'
         return (

@@ -171,6 +171,9 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   (`Program.usesScene` decides whether `t` is passed). The stage re-runs by itself after any change, so App's own
   re-runs do nothing then (`rerun`, `rerunNowRef`). App only sees the time in quarter seconds (`sceneTime`), and
   only when a condition reads `t`. Shapes must keep every field: effects use `{s | ...}`, which can't add one.
+- Examples (`src/examples.ts`, `components/ExamplesDialog.tsx`): put a new `examples/*.layer` in a category there.
+  A picture's thumbnail is a preview run at the `t` of its `# Define: t=…`. A first visit (nothing saved) opens
+  `START_EXAMPLE`; the e2e `openEditor` helper then clicks New project to get the factorial, `visitEditor` doesn't.
 - Hover preview (App's `layerPreview`, set after `PREVIEW_DELAY_MS` on a layer eye): the graph gets a
   description of the program with that layer toggled (`previewDescription`, shared with blend previews),
   the output a preview run (`previewOutput`); skipped after a slow run (`lastRunSlow`, set by every run).

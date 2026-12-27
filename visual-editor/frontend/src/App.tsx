@@ -10,11 +10,9 @@ import {
   DialogContent,
   DialogTitle,
   Button,
-  Menu,
   MenuItem,
   ListItemText,
   Select,
-  Divider,
 } from '@mui/material'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import SaveIcon from '@mui/icons-material/Save'
@@ -43,7 +41,8 @@ import type { ScrubPhase } from './language/numberScrub'
 import { addDefinition, passThrough, repatchReference, wrapInLayer, type Code } from './repatch'
 import { LiveRuns, SLOW_LIVE_RUN_MS } from './liveRuns'
 import type { PadDrag } from './components/XYPad'
-import { EXAMPLES } from './examples'
+import ExamplesDialog from './components/ExamplesDialog'
+import { findExample, START_EXAMPLE } from './examples'
 import { DEFAULT_LAYERS, DEFAULT_MAIN } from './defaults'
 import { BLEND_MODES, DEFAULT_BLEND, isLayerPure, type AppSession, type AppStep, type BlendMode, type BlendSettings, type ConditionState, type ConditionVariable, type Description, type Layer, type LayerId, type LocatedIssue, type PreviewOutcome, type Reference, type RunResult } from './types'
 
@@ -98,7 +97,9 @@ function App() {
   const [previewDescription, setPreviewDescription] = useState<Description | null>(null)
   const [helpOpen, setHelpOpen] = useState(false)
   const [consoleMaximized, setConsoleMaximized] = useState(false)
-  const [examplesAnchor, setExamplesAnchor] = useState<HTMLElement | null>(null)
+  const [examplesOpen, setExamplesOpen] = useState(false)
+  // On a first visit, until the example it starts with is there.
+  const [starting, setStarting] = useState(!saved)
   const [blendMenuOpen, setBlendMenuOpen] = useState(false)
   const [reveal, setReveal] = useState<{ line: number; column: number; nonce: number }>()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -123,9 +124,10 @@ function App() {
 
   // ── Persistence ────────────────────────────────────────────────────────────
   useEffect(() => {
+    if (starting) return
     const t = setTimeout(() => saveWorkspace({ layers, mainCode, blend, projectName, header, vars }), 300)
     return () => clearTimeout(t)
-  }, [layers, mainCode, blend, projectName, header, vars])
+  }, [starting, layers, mainCode, blend, projectName, header, vars])
 
   useEffect(() => {
     document.title = projectName ? `${projectName} — Layer` : 'Layer Visual Editor'
@@ -217,9 +219,15 @@ function App() {
   // The last run returned a picture: the stage plays it and re-runs it by
   // itself (every frame, and after every change), instead of the output panel.
   const [sceneMode, setSceneModeState] = useState(false)
+  const hidResolution = useRef(false)
   const sceneModeRef = useRef(false)
   const setSceneMode = (on: boolean) => {
-    if (on && !sceneModeRef.current) setShowResolution(false) // room for the picture
+    if (on && !sceneModeRef.current) {
+      hidResolution.current = showResolution // to make room for the picture
+      setShowResolution(false)
+    } else if (!on && sceneModeRef.current && hidResolution.current) {
+      setShowResolution(true)
+    }
     sceneModeRef.current = on
     setSceneModeState(on)
   }
@@ -535,13 +543,21 @@ function App() {
     setVariables([])
     setConditionStates([])
     setProjectName(name)
-    setSelectedLayerId(project.layers.find(l => l.enabled && l.name !== 'core')?.id ?? 'core')
+    // Start on a layer that is on: one with a condition may be off.
+    setSelectedLayerId(project.layers.find(l => l.enabled && !l.condition && l.name !== 'core')?.id ?? 'core')
     setRunIssues({ source: '', issues: [] })
     setAppSession(null)
     hasRun.current = false
     const active = project.layers.filter(l => l.enabled).length
     setOutput({ ...IDLE_OUTPUT, notice: `Opened ${name}: ${active} active layer${active === 1 ? '' : 's'}${describeBlend(project.blend)}. Press ▶ to run.` })
   }
+
+  const loadSourceRef = useRef(loadSource)
+  loadSourceRef.current = loadSource
+  useEffect(() => {
+    const example = starting ? findExample(START_EXAMPLE) : undefined
+    if (example) void loadSourceRef.current(example.source, example.id).finally(() => setStarting(false))
+  }, [starting])
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -692,11 +708,9 @@ function App() {
             </Select>
           </MenuTooltip>
 
-          <MenuTooltip title="Examples" menuOpen={!!examplesAnchor}>
-            <IconButton color="inherit" aria-label="Examples" onClick={e => setExamplesAnchor(e.currentTarget)}>
-              <MenuBookIcon />
-            </IconButton>
-          </MenuTooltip>
+          <Button color="inherit" size="small" startIcon={<MenuBookIcon />} onClick={() => setExamplesOpen(true)} sx={{ textTransform: 'none', px: 1 }}>
+            Examples
+          </Button>
           <Tooltip title="New project">
             <IconButton color="inherit" onClick={handleNew}>
               <NoteAddIcon />
@@ -740,27 +754,18 @@ function App() {
         </Toolbar>
       </AppBar>
 
-      <Menu anchorEl={examplesAnchor} open={!!examplesAnchor} onClose={() => setExamplesAnchor(null)} PaperProps={{ sx: { maxHeight: '70vh', width: 380 } }}>
-        <Typography variant="caption" color="text.secondary" sx={{ px: 2, py: 0.5, display: 'block' }}>
-          Opening an example replaces the current project.
-        </Typography>
-        <Divider />
-        {EXAMPLES.map(ex => (
-          <MenuItem
-            key={ex.id}
-            onClick={() => {
-              setExamplesAnchor(null)
-              void loadSource(ex.source, ex.id)
-            }}
-          >
-            <ListItemText primary={ex.title} secondary={ex.description} secondaryTypographyProps={{ noWrap: true }} />
-          </MenuItem>
-        ))}
-      </Menu>
+      <ExamplesDialog
+        open={examplesOpen}
+        onClose={() => setExamplesOpen(false)}
+        onOpen={example => {
+          setExamplesOpen(false)
+          void loadSource(example.source, example.id)
+        }}
+      />
 
       <input type="file" ref={fileInputRef} accept=".layer" style={{ display: 'none' }} onChange={handleFileChange} />
 
-      <Box sx={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+      <Box sx={{ display: 'flex', flex: 1, overflow: 'hidden', visibility: starting ? 'hidden' : 'visible' }}>
         <Box sx={{ width: 240, flexShrink: 0, borderRight: 1, borderColor: 'divider', bgcolor: 'background.paper', display: 'flex', flexDirection: 'column' }}>
           <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
             <LayerStack

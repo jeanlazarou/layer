@@ -1,6 +1,7 @@
 import type { Layer } from './types'
 
-// The project shown on first visit (and after "New"). It demonstrates the
+// The project shown after "New" (a first visit starts with an example, see
+// START_EXAMPLE). It demonstrates the
 // core idea: debug wraps core.factorial without touching it — hide the
 // debug layer and run again to see the difference. The main expression's
 // comment shows how to run the same logic as an interactive app.

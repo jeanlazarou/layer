@@ -47,7 +47,7 @@ update, the live app with its model and message history, and the "who answers ea
 ## Try it
 
 **Online playground:** https://jeanlazarou.github.io/layer/ (built from `main` by
-[`.github/workflows/pages.yml`](.github/workflows/pages.yml)). Pick a program from the Examples menu, toggle
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml)). Pick a program from the examples, toggle
 layers on and off, and watch the output change.
 
 **Locally:**

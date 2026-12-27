@@ -1,0 +1,77 @@
+# City at night
+# One layer for each depth, as in an image editor: sky, moon, skyline, rain, water.
+
+@layers [core, ui, sky, moon, far, near, water, rain] blend: {paint: collect, effect: chain}
+
+@layer core {
+    fn paint(t) = []
+    fn effect(shapes, t) = shapes
+    fn picture(t) = effect(flatten(reverse(paint(t))), t)
+
+    # The buildings stand on this line. y grows downwards.
+    fn ground() = 90
+
+    # A box given by its left, top, width and height.
+    fn box(left, top, w, h, light) =
+        rect({x: left + w / 2, y: top + h / 2, width: w, height: h, hue: 235, sat: 35, light: light})
+}
+
+@layer sky {
+    fn paint(t) =
+        map(λ(i) -> circle({x: random(i, 1) * 800 - 400, y: random(i, 2) * 260 - 225, size: 0.6 + random(i, 3),
+                            alpha: 0.4 + 0.4 * sin(t + i)}), range(70))
+}
+
+@layer moon {
+    fn paint(t) = [circle({x: 230, y: 0 - 130, size: 34, hue: 48, sat: 70, light: 85, glow: 45})]
+}
+
+@layer far {
+    fn paint(t) =
+        map(λ(i) -> let h = 60 + random(i, 4) * 110 in box(i * 45 - 405, ground() - h, 46, h, 13), range(19))
+}
+
+@layer near {
+    fn lit(i, k, t) = random(i, k, floor(t / 3 + random(k, i))) > 0.45
+
+    fn windows(i, left, h, t) =
+        map(λ(k) -> if lit(i, k, t)
+                    then rect({x: left + 14 + (k % 3) * 16, y: ground() - h + 16 + floor(k / 3) * 20, width: 7, height: 10,
+                               hue: 42, sat: 90, light: 65, glow: 6})
+                    else [],
+            range(3 * floor((h - 16) / 20)))
+
+    fn building(i, t) =
+        let h = 50 + floor(random(i, 5) * 6) * 20 in
+        let left = i * 78 - 395 in
+        [box(left, ground() - h, 60, h, 8), windows(i, left, h, t)]
+
+    fn paint(t) = map(λ(i) -> building(i, t), range(11))
+}
+
+@layer water {
+    # Everything above the ground again, upside down, darker and wavy.
+    fn flip(s, t) =
+        {s | y: 2 * ground() - s.y, x: s.x + 5 * sin(s.y / 9 + t * 3), rotate: 0 - s.rotate, light: s.light * 0.6, alpha: s.alpha * 0.6}
+
+    fn effect(shapes, t) =
+        flatten([shapes, rect({y: ground() + 70, width: 800, height: 140, hue: 225, sat: 50, light: 7}), map(λ(s) -> flip(s, t), shapes)])
+}
+
+@layer rain {
+    # Listed above water, so the rain is not reflected. Drag it below to see.
+    fn drop(i, t) =
+        line({x: random(i, 1) * 840 - 400, y: (random(i, 2) * 500 + t * (500 + 200 * random(i, 3))) % 500 - 250,
+              dx: 0 - 3, dy: 16, thickness: 1, hue: 210, sat: 50, light: 80, alpha: 0.35})
+
+    fn effect(shapes, t) = concat(shapes, map(λ(i) -> drop(i, t), range(110)))
+}
+
+# Hidden: click its eye.
+@layer sunrise {
+    fn effect(shapes, t) = map(λ(s) -> {s | hue: s.hue + (15 - s.hue) * 0.8, light: s.light * 1.5 + 5}, shapes)
+}
+
+scene({duration: 30, background: {hue: 235, sat: 55, light: 8}, shapes: picture(t)})
+
+# Define: t=2

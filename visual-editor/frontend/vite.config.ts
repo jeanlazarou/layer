@@ -10,7 +10,7 @@ export default defineConfig({
   server: {
     open: true,
     fs: {
-      // The Examples menu bundles ../../examples/*.layer, and the Help dialog
+      // The Examples dialog bundles ../../examples/*.layer, and the Help dialog
       // shows the blend-mode animations from ../../docs/images/blend.
       allow: ['.', '../../examples', '../../docs/images'],
     },
