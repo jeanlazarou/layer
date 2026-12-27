@@ -3,6 +3,7 @@ package interpreter
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"sort"
@@ -26,7 +27,7 @@ type Closure struct {
 	Name        string
 	Params      []string
 	Body        ast.Node
-	Env         map[string]interface{}
+	Env         *Env
 	Interpreter *Interpreter
 	// Layer is the layer the closure was defined in ("" for top-level
 	// code). Used to enforce purity while the closure body executes.
@@ -63,34 +64,31 @@ func (c *Closure) Call(args ...interface{}) (interface{}, error) {
 	}
 
 	interp := c.Interpreter
-	interp.depth++
-	defer func() { interp.depth-- }()
-	if interp.depth > interp.MaxCallDepth {
+	if interp.depth >= interp.MaxCallDepth {
 		return nil, fmt.Errorf("maximum call depth (%d) exceeded in %s — runaway recursion?", interp.MaxCallDepth, c.describe())
 	}
 
-	// Create new environment with parameters bound
-	newEnv := make(map[string]interface{}, len(c.Env)+len(c.Params))
-	for k, v := range c.Env {
-		newEnv[k] = v
-	}
+	env := c.Env
 	for i, param := range c.Params {
-		newEnv[param] = args[i]
+		env = env.bind(param, args[i])
 	}
 
-	// Evaluate body in new environment, tracking which layer is executing
-	// so purity rules can be enforced inside the body.
+	// Evaluate the body, tracking which layer is executing so purity rules
+	// can be enforced inside it. Both are put back as they were, whatever
+	// happened inside (a panic is recovered by evalOnFreshGoroutine).
+	depth, layers := interp.depth, len(interp.execLayers)
+	interp.depth++
 	if c.Layer != "" {
 		interp.pushExecLayer(c.Layer)
-		defer interp.popExecLayer()
 	}
 	var result interface{}
 	var err error
 	if stackHopEvery > 0 && interp.depth%stackHopEvery == 0 {
-		result, err = interp.evalOnFreshGoroutine(c.Body, newEnv)
+		result, err = interp.evalOnFreshGoroutine(c.Body, env)
 	} else {
-		result, err = interp.Eval(c.Body, newEnv)
+		result, err = interp.Eval(c.Body, env)
 	}
+	interp.depth, interp.execLayers = depth, interp.execLayers[:layers]
 	if err != nil && c.Name != "" {
 		var rerr *RuntimeError
 		if errors.As(err, &rerr) {
@@ -104,7 +102,7 @@ func (c *Closure) Call(args ...interface{}) (interface{}, error) {
 // Under WebAssembly, parking the current goroutine unwinds the browser's
 // native call stack, so the new goroutine starts with an empty one. The
 // interpreter is not used concurrently: the caller is blocked meanwhile.
-func (i *Interpreter) evalOnFreshGoroutine(node ast.Node, env map[string]interface{}) (interface{}, error) {
+func (i *Interpreter) evalOnFreshGoroutine(node ast.Node, env *Env) (interface{}, error) {
 	type outcome struct {
 		val interface{}
 		err error
@@ -180,10 +178,6 @@ func (i *Interpreter) pushExecLayer(layer string) {
 	i.execLayers = append(i.execLayers, layer)
 }
 
-func (i *Interpreter) popExecLayer() {
-	i.execLayers = i.execLayers[:len(i.execLayers)-1]
-}
-
 // executingLayer returns the layer whose code is currently running, or ""
 // for top-level code (which is unrestricted).
 func (i *Interpreter) executingLayer() string {
@@ -245,18 +239,13 @@ func (i *Interpreter) purityViolationUnqualified(caller, name string) string {
 	if caller == "" || !i.layerContext.IsPureLayer(caller) {
 		return ""
 	}
-	defining := i.layerContext.LayersDefining(name)
-	if len(defining) == 0 {
-		return "" // let undefined-name handling report it
-	}
-	for _, layer := range defining {
-		if i.layerContext.IsPureFunction(layer, name) {
-			return ""
-		}
+	defining := i.layerContext.Resolve(name)
+	if defining.Pure || len(defining.Layers) == 0 { // undefined names are reported elsewhere
+		return ""
 	}
 	return fmt.Sprintf(
 		"purity violation: pure layer '%s' cannot call '%s', which is only defined in impure layer '%s' (mark the layer with @layer<impure> if it needs effects)",
-		caller, name, defining[0])
+		caller, name, defining.Layers[0])
 }
 
 // NewInterpreter creates a new interpreter
@@ -325,12 +314,8 @@ func (i *Interpreter) wrap(node ast.Node, err error) error {
 	return i.error(node, err.Error())
 }
 
-// Eval evaluates an AST node
-func (i *Interpreter) Eval(node ast.Node, env map[string]interface{}) (interface{}, error) {
-	if env == nil {
-		env = i.localEnv
-	}
-
+// Eval evaluates an AST node. env is nil at the top level.
+func (i *Interpreter) Eval(node ast.Node, env *Env) (interface{}, error) {
 	switch n := node.(type) {
 	// Literals
 	case *ast.NumberLiteral:
@@ -376,7 +361,7 @@ func (i *Interpreter) Eval(node ast.Node, env map[string]interface{}) (interface
 		return elements, nil
 
 	case *ast.RecordLiteral:
-		record := make(map[string]interface{})
+		record := make(map[string]interface{}, len(n.Fields))
 		for key, valueNode := range n.Fields {
 			val, err := i.Eval(valueNode, env)
 			if err != nil {
@@ -389,7 +374,7 @@ func (i *Interpreter) Eval(node ast.Node, env map[string]interface{}) (interface
 	// Identifiers
 	case *ast.Identifier:
 		// Look up in local environment first
-		if val, found := env[n.Name]; found {
+		if val, found := i.lookup(env, n.Name); found {
 			return val, nil
 		}
 
@@ -404,7 +389,7 @@ func (i *Interpreter) Eval(node ast.Node, env map[string]interface{}) (interface
 	// parameter or let binding) shadows a layer of the same name.
 	case *ast.MemberAccess:
 		if ident, ok := n.Object.(*ast.Identifier); ok {
-			if val, local := env[ident.Name]; local {
+			if val, local := i.lookup(env, ident.Name); local {
 				return i.fieldOf(node, val, n.Member)
 			}
 			layerName := ident.Name
@@ -433,10 +418,7 @@ func (i *Interpreter) Eval(node ast.Node, env map[string]interface{}) (interface
 		if !ok {
 			return nil, i.error(n.Record, fmt.Sprintf("only records can be updated with {… | field: value}, got %s", typeName(base)))
 		}
-		updated := make(map[string]interface{}, len(record))
-		for k, v := range record {
-			updated[k] = v
-		}
+		updated := maps.Clone(record)
 		for key, valueNode := range n.Fields {
 			if _, exists := record[key]; !exists {
 				return nil, i.error(valueNode, fmt.Sprintf("cannot update field '%s': the record has no such field (fields: %s)", key, fieldList(record)))
@@ -451,28 +433,20 @@ func (i *Interpreter) Eval(node ast.Node, env map[string]interface{}) (interface
 
 	// Functions
 	case *ast.Lambda:
-		envCopy := make(map[string]interface{}, len(env))
-		for k, v := range env {
-			envCopy[k] = v
-		}
 		return &Closure{
 			Params:      n.Params,
 			Body:        n.Body,
-			Env:         envCopy,
+			Env:         env,
 			Interpreter: i,
 			Layer:       i.definingLayer(),
 		}, nil
 
 	case *ast.FunctionDef:
-		envCopy := make(map[string]interface{}, len(env))
-		for k, v := range env {
-			envCopy[k] = v
-		}
 		closure := &Closure{
 			Name:        n.Name,
 			Params:      n.Params,
 			Body:        n.Body,
-			Env:         envCopy,
+			Env:         env,
 			Interpreter: i,
 			Layer:       i.definingLayer(),
 		}
@@ -514,9 +488,24 @@ func (i *Interpreter) Eval(node ast.Node, env map[string]interface{}) (interface
 			return nil, err
 		}
 
+		// and/or evaluate their right side only when the left one doesn't decide.
+		if n.Operator == "and" || n.Operator == "or" {
+			decided, ok := left.(bool)
+			if !ok {
+				return nil, i.error(node, fmt.Sprintf("operator %s needs two booleans, got %s on its left", n.Operator, typeName(left)))
+			}
+			if decided == (n.Operator == "or") {
+				return decided, nil
+			}
+		}
+
 		right, err := i.Eval(n.Right, env)
 		if err != nil {
 			return nil, err
+		}
+
+		if result, ok := numberOp(n.Operator, left, right); ok {
+			return result, nil
 		}
 
 		// Look up operator function
@@ -581,13 +570,7 @@ func (i *Interpreter) Eval(node ast.Node, env map[string]interface{}) (interface
 			return nil, err
 		}
 
-		newEnv := make(map[string]interface{}, len(env)+1)
-		for k, v := range env {
-			newEnv[k] = v
-		}
-		newEnv[n.Name] = value
-
-		return i.Eval(n.Body, newEnv)
+		return i.Eval(n.Body, env.bind(n.Name, value))
 
 	// Pattern matching
 	case *ast.Match:
@@ -597,17 +580,8 @@ func (i *Interpreter) Eval(node ast.Node, env map[string]interface{}) (interface
 		}
 
 		for _, matchCase := range n.Cases {
-			bindings := i.matchPattern(matchCase.Pattern, value, env)
-			if bindings != nil {
-				// Build env with pattern bindings for guard and body
-				newEnv := make(map[string]interface{}, len(env)+len(bindings))
-				for k, v := range env {
-					newEnv[k] = v
-				}
-				for k, v := range bindings {
-					newEnv[k] = v
-				}
-
+			// newEnv has the pattern's bindings, for the guard and the body.
+			if newEnv, matched := matchPattern(matchCase.Pattern, value, env); matched {
 				// Evaluate guard if present
 				if matchCase.Guard != nil {
 					guardResult, err := i.Eval(matchCase.Guard, newEnv)
@@ -710,106 +684,60 @@ func fieldList(record map[string]interface{}) string {
 	return strings.Join(keys, ", ")
 }
 
-// matchPattern matches a pattern against a value
-// Returns a map of bindings if match succeeds, nil otherwise
-func (i *Interpreter) matchPattern(pattern ast.Node, value interface{}, env map[string]interface{}) map[string]interface{} {
+// matchPattern matches a value against a pattern. When it matches, the
+// result is env with the names the pattern binds.
+func matchPattern(pattern ast.Node, value interface{}, env *Env) (*Env, bool) {
 	switch p := pattern.(type) {
 	case *ast.NumberPattern:
-		if numEqual(p.Value, value) {
-			return make(map[string]interface{})
-		}
-		return nil
+		return env, numEqual(p.Value, value)
 
 	case *ast.StringPattern:
-		if str, ok := value.(string); ok && p.Value == str {
-			return make(map[string]interface{})
-		}
-		return nil
+		str, ok := value.(string)
+		return env, ok && p.Value == str
 
 	case *ast.BooleanPattern:
-		if b, ok := value.(bool); ok && p.Value == b {
-			return make(map[string]interface{})
-		}
-		return nil
+		b, ok := value.(bool)
+		return env, ok && p.Value == b
 
 	case *ast.IdentifierPattern:
 		if p.Name == "_" {
-			return make(map[string]interface{}) // Wildcard, always matches
+			return env, true // Wildcard, always matches
 		}
-		return map[string]interface{}{p.Name: value}
+		return env.bind(p.Name, value), true
 
 	case *ast.RecordPattern:
 		record, ok := value.(map[string]interface{})
 		if !ok {
-			return nil
+			return nil, false
 		}
-
-		bindings := make(map[string]interface{})
 		for fieldName, subPattern := range p.Fields {
 			fieldVal, exists := record[fieldName]
 			if !exists {
-				return nil // required field missing
+				return nil, false // required field missing
 			}
-			fieldBindings := i.matchPattern(subPattern, fieldVal, env)
-			if fieldBindings == nil {
-				return nil
-			}
-			for k, v := range fieldBindings {
-				bindings[k] = v
+			if env, ok = matchPattern(subPattern, fieldVal, env); !ok {
+				return nil, false
 			}
 		}
-		return bindings
+		return env, true
 
 	case *ast.ListPattern:
 		list, ok := value.([]interface{})
-		if !ok {
-			return nil
+		if !ok || len(list) < len(p.Elements) || (p.Rest == "" && len(list) != len(p.Elements)) {
+			return nil, false
 		}
-
-		bindings := make(map[string]interface{})
-
-		if p.Rest != "" {
-			// Pattern like [a, b, ...rest]
-			if len(list) < len(p.Elements) {
-				return nil
-			}
-
-			// Match fixed elements
-			for idx, elemPattern := range p.Elements {
-				elemBindings := i.matchPattern(elemPattern, list[idx], env)
-				if elemBindings == nil {
-					return nil
-				}
-				for k, v := range elemBindings {
-					bindings[k] = v
-				}
-			}
-
-			// Bind rest
-			restValue := list[len(p.Elements):]
-			bindings[p.Rest] = restValue
-
-		} else {
-			// Exact length match
-			if len(list) != len(p.Elements) {
-				return nil
-			}
-
-			for idx, elemPattern := range p.Elements {
-				elemBindings := i.matchPattern(elemPattern, list[idx], env)
-				if elemBindings == nil {
-					return nil
-				}
-				for k, v := range elemBindings {
-					bindings[k] = v
-				}
+		for idx, elemPattern := range p.Elements {
+			if env, ok = matchPattern(elemPattern, list[idx], env); !ok {
+				return nil, false
 			}
 		}
-
-		return bindings
+		if p.Rest != "" { // Pattern like [a, b, ...rest]
+			env = env.bind(p.Rest, list[len(p.Elements):])
+		}
+		return env, true
 	}
 
-	return nil
+	return nil, false
 }
 
 // isCallable reports whether val can be called as a function.
@@ -861,22 +789,13 @@ func isNoneValue(val interface{}) bool {
 // definition. Recursion inside a participating layer therefore stays in
 // that layer, and the combination happens around it exactly once.
 func (i *Interpreter) lookupWithBlend(node ast.Node, name string) (interface{}, error) {
-	mode := i.layerContext.BlendModeFor(name)
-
-	if mode == "override" {
-		val, err := i.layerContext.Lookup(name)
-		if err != nil {
-			return nil, i.error(node, fmt.Sprintf("undefined variable: %s", name))
-		}
-		return val, nil
-	}
-
-	// Collect all definitions across layers (top to bottom).
-	values := i.layerContext.LookupAll(name)
+	// All definitions across layers (top to bottom).
+	found := i.layerContext.Resolve(name)
+	mode, values, layerNames := found.Mode, found.Values, found.Layers
 	if len(values) == 0 {
 		return nil, i.error(node, fmt.Sprintf("undefined variable: %s", name))
 	}
-	if len(values) == 1 {
+	if len(values) == 1 || mode == "override" {
 		return values[0], nil
 	}
 
@@ -889,7 +808,6 @@ func (i *Interpreter) lookupWithBlend(node ast.Node, name string) (interface{}, 
 		}
 	}
 
-	layerNames := i.layerContext.LayersDefining(name) // parallel to values
 	var combine func(args ...interface{}) (interface{}, error)
 
 	switch mode {
@@ -1067,7 +985,7 @@ func (i *Interpreter) Load(program *ast.Program) error {
 		i.layerContext.SetCurrentLayer(layerDecl.LayerName)
 
 		for _, definition := range layerDecl.Definitions {
-			if _, err := i.Eval(definition, i.localEnv); err != nil {
+			if _, err := i.Eval(definition, nil); err != nil {
 				return err
 			}
 		}
@@ -1088,7 +1006,7 @@ func (i *Interpreter) Execute(program *ast.Program) (interface{}, error) {
 
 	// Evaluate main expression
 	if program.MainExpression != nil {
-		return i.Eval(program.MainExpression, i.localEnv)
+		return i.Eval(program.MainExpression, nil)
 	}
 
 	return nil, nil

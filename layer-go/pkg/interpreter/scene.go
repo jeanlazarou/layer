@@ -2,7 +2,11 @@ package interpreter
 
 import (
 	"fmt"
+	"maps"
+	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jeanlazarou/layer/pkg/layers"
@@ -39,6 +43,9 @@ func shapeFields(kind string) []string {
 }
 
 func shapeConstructor(kind string) func(...interface{}) (interface{}, error) {
+	template := map[string]interface{}{"shape": kind}
+	maps.Copy(template, shapeDefaults)
+	maps.Copy(template, shapeKinds[kind])
 	return func(args ...interface{}) (interface{}, error) {
 		if len(args) != 1 {
 			return nil, fmt.Errorf("%s expects 1 argument, a record of %s", kind, strings.Join(shapeFields(kind), ", "))
@@ -47,13 +54,7 @@ func shapeConstructor(kind string) func(...interface{}) (interface{}, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s expects a record, got %s", kind, typeName(args[0]))
 		}
-		shape := map[string]interface{}{"shape": kind}
-		for f, v := range shapeDefaults {
-			shape[f] = v
-		}
-		for f, v := range shapeKinds[kind] {
-			shape[f] = v
-		}
+		shape := maps.Clone(template)
 		for f, v := range given {
 			if _, known := shape[f]; !known || f == "shape" {
 				return nil, fmt.Errorf("%s: unknown field '%s' (fields: %s)", kind, f, strings.Join(shapeFields(kind), ", "))
@@ -90,6 +91,48 @@ func checkShape(shape map[string]interface{}, where string) error {
 		}
 	}
 	return nil
+}
+
+// shapeNumbers are the number fields of each kind of shape.
+var shapeNumbers = func() map[string][]string {
+	all := map[string][]string{}
+	for kind := range shapeKinds {
+		all[kind] = slices.DeleteFunc(shapeFields(kind), func(f string) bool { return f == "text" })
+	}
+	return all
+}()
+
+// appendShape writes a shape as JSON. It is not ok when a field is missing
+// or isn't a finite number.
+func appendShape(data []byte, shape map[string]interface{}) ([]byte, bool) {
+	kind, _ := shape["shape"].(string)
+	fields, known := shapeNumbers[kind]
+	if !known {
+		return data, false
+	}
+	data = append(append(append(data, `{"shape":"`...), kind...), '"')
+	for _, f := range fields {
+		data = append(append(append(data, ',', '"'), f...), '"', ':')
+		switch v := shape[f].(type) {
+		case int64:
+			data = strconv.AppendInt(data, v, 10)
+		case float64:
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return data, false
+			}
+			data = strconv.AppendFloat(data, v, 'g', -1, 64)
+		default:
+			return data, false
+		}
+	}
+	if kind == "label" {
+		text, ok := shape["text"]
+		if !ok {
+			return data, false
+		}
+		data = append(append(data, `,"text":`...), quoteJSON(Show(text))...)
+	}
+	return append(data, '}'), true
 }
 
 const sceneUsage = "scene({shapes: [circle({…}), …]}) — optional: width, height, background: {hue, sat, light}, duration (seconds)"
@@ -141,24 +184,35 @@ func scene(args ...interface{}) (interface{}, error) {
 	if shapes == nil {
 		return nil, fmt.Errorf("scene: shapes is missing — %s", sceneUsage)
 	}
+	out["background"] = background
+	settings, err := EncodeData(out)
+	if err != nil {
+		return nil, fmt.Errorf("scene: %s", strings.TrimPrefix(err.Error(), "value."))
+	}
+	data := make([]byte, 0, len(settings)+200*len(shapes))
+	data = append(data, settings[:len(settings)-1]...)
+	data = append(data, `,"shapes":[`...)
 	for k, s := range shapes {
 		shape, ok := s.(map[string]interface{})
 		if !ok {
 			return nil, fmt.Errorf("scene: shapes[%d] is %s, not a shape", k, ShowNested(s))
 		}
-		if err := checkShape(shape, fmt.Sprintf("shapes[%d]", k)); err != nil {
+		if k > 0 {
+			data = append(data, ',')
+		}
+		if data, ok = appendShape(data, shape); !ok {
+			where := fmt.Sprintf("shapes[%d]", k)
+			err := checkShape(shape, where)
+			if err == nil { // every field is there: one is infinite or not a number
+				err = CheckData(shape, where)
+			}
 			return nil, fmt.Errorf("scene: %v", err)
 		}
 	}
-	out["background"] = background
-	out["shapes"] = shapes
-	data, err := EncodeData(out)
-	if err != nil {
-		return nil, fmt.Errorf("scene: %s", strings.TrimPrefix(err.Error(), "value."))
-	}
+	data = append(data, "]}"...)
 	return &UIComponent{
 		Type:     "scene",
-		Props:    map[string]interface{}{"data": data, "count": int64(len(shapes))},
+		Props:    map[string]interface{}{"data": string(data), "count": int64(len(shapes))},
 		Children: []interface{}{},
 	}, nil
 }

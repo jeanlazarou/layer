@@ -64,6 +64,62 @@ func SetupCoreLayer(lc *layers.LayerContext, interp *Interpreter) {
 	lc.Define("print", makePrintFunc(interp))
 }
 
+// numberOp applies an operator to two numbers, without looking up its
+// function: programs that draw spend much of their time here. It is not ok
+// for anything else (other operands, other operators), which the operator's
+// function then handles, errors included. Only core can define an operator,
+// so there is no layer to miss.
+func numberOp(operator string, left, right interface{}) (result interface{}, ok bool) {
+	var a, b float64
+	integers := true
+	switch v := left.(type) {
+	case int64:
+		a = float64(v)
+	case float64:
+		a, integers = v, false
+	default:
+		return nil, false
+	}
+	switch v := right.(type) {
+	case int64:
+		b = float64(v)
+	case float64:
+		b, integers = v, false
+	default:
+		return nil, false
+	}
+
+	var f float64
+	switch operator {
+	case "+":
+		f = a + b
+	case "-":
+		f = a - b
+	case "*":
+		f = a * b
+	case "/":
+		f = a / b
+	case "%":
+		f = math.Mod(a, b)
+	case "<":
+		return a < b, true
+	case ">":
+		return a > b, true
+	case "<=":
+		return a <= b, true
+	case ">=":
+		return a >= b, true
+	default:
+		return nil, false
+	}
+	if integers {
+		if n, whole := wholeNumber(f); whole {
+			return n, true
+		}
+	}
+	return f, true
+}
+
 // Helper functions to create operator functions
 
 func makePlusOp() func(...interface{}) (interface{}, error) {

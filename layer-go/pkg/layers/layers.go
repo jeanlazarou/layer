@@ -22,6 +22,44 @@ type LayerContext struct {
 	// pure despite living in an impure layer (e.g. data.Some constructs a
 	// value and performs no I/O).
 	pureExceptions map[string]bool
+
+	// resolved caches Resolve; nil after any change to the stack.
+	resolved map[string]*Resolution
+}
+
+// Resolution is what a name stands for in the current stack.
+type Resolution struct {
+	// Values and Layers are the definitions and the layers they are in, top
+	// first. Both are empty for an undefined name. Do not modify them.
+	Values []interface{}
+	Layers []string
+	// Mode is the blend mode that applies to the name.
+	Mode string
+	// Pure: at least one of the definitions may be called from pure code.
+	Pure bool
+}
+
+// Resolve looks a name up in the whole stack. Programs do this for every
+// name and operator they evaluate, so the answer is kept until the stack
+// changes.
+func (lc *LayerContext) Resolve(name string) *Resolution {
+	if r, ok := lc.resolved[name]; ok {
+		return r
+	}
+	r := &Resolution{Mode: lc.BlendModeFor(name)}
+	for i := len(lc.layerOrder) - 1; i >= 0; i-- {
+		layer := lc.layerOrder[i]
+		if value, found := lc.layers[layer][name]; found {
+			r.Values = append(r.Values, value)
+			r.Layers = append(r.Layers, layer)
+			r.Pure = r.Pure || lc.IsPureFunction(layer, name)
+		}
+	}
+	if lc.resolved == nil {
+		lc.resolved = make(map[string]*Resolution)
+	}
+	lc.resolved[name] = r
+	return r
 }
 
 // NewLayerContext creates a new layer context
@@ -40,6 +78,7 @@ func (lc *LayerContext) AddLayer(name string) {
 	if _, exists := lc.layers[name]; !exists {
 		lc.layers[name] = make(map[string]interface{})
 		lc.layerOrder = append(lc.layerOrder, name)
+		lc.resolved = nil
 	}
 }
 
@@ -56,6 +95,7 @@ func (lc *LayerContext) GetCurrentLayer() string {
 // SetLayerImpure marks a layer as impure (its functions may perform effects)
 func (lc *LayerContext) SetLayerImpure(name string) {
 	lc.impureLayers[name] = true
+	lc.resolved = nil
 }
 
 // IsPureLayer reports whether a layer is pure. Layers are pure unless
@@ -68,6 +108,7 @@ func (lc *LayerContext) IsPureLayer(name string) bool {
 // an impure layer.
 func (lc *LayerContext) MarkPureException(layer, name string) {
 	lc.pureExceptions[layer+"."+name] = true
+	lc.resolved = nil
 }
 
 // IsPureFunction reports whether calling layer.name is allowed from pure
@@ -105,6 +146,7 @@ func (lc *LayerContext) Define(name string, value interface{}, layer ...string) 
 	}
 
 	lc.layers[targetLayer][name] = value
+	lc.resolved = nil
 	return nil
 }
 
@@ -121,12 +163,8 @@ func (lc *LayerContext) Lookup(name string, layer ...string) (interface{}, error
 		return nil, fmt.Errorf("name '%s' not found in layer '%s'", name, targetLayer)
 	}
 
-	// Search from top to bottom
-	for i := len(lc.layerOrder) - 1; i >= 0; i-- {
-		layerName := lc.layerOrder[i]
-		if value, found := lc.layers[layerName][name]; found {
-			return value, nil
-		}
+	if r := lc.Resolve(name); len(r.Values) > 0 {
+		return r.Values[0], nil
 	}
 
 	return nil, fmt.Errorf("name '%s' not found in any layer", name)
@@ -175,6 +213,7 @@ func (lc *LayerContext) GetLayers() []string {
 // SetBlendMode sets the blend mode for function resolution
 func (lc *LayerContext) SetBlendMode(mode string) {
 	lc.blendMode = mode
+	lc.resolved = nil
 }
 
 // GetBlendMode returns the default blend mode ("" means override)
@@ -185,6 +224,7 @@ func (lc *LayerContext) GetBlendMode() string {
 // SetBlendModeFor sets the blend mode used for one function name.
 func (lc *LayerContext) SetBlendModeFor(name, mode string) {
 	lc.blendModes[name] = mode
+	lc.resolved = nil
 }
 
 // BlendModeFor returns the blend mode that applies to name: its
@@ -197,18 +237,6 @@ func (lc *LayerContext) BlendModeFor(name string) string {
 		return "override"
 	}
 	return lc.blendMode
-}
-
-// LookupAll returns all matching values from top layer down to bottom.
-// Only includes layers that actually define the name.
-func (lc *LayerContext) LookupAll(name string) []interface{} {
-	var values []interface{}
-	for i := len(lc.layerOrder) - 1; i >= 0; i-- {
-		if value, found := lc.layers[lc.layerOrder[i]][name]; found {
-			values = append(values, value)
-		}
-	}
-	return values
 }
 
 // WhichLayer returns the name of the topmost layer that defines the given name.
