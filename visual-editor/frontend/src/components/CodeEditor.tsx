@@ -1,9 +1,13 @@
 import React, { useEffect, useRef } from 'react'
 import { Box, Typography, Chip, Tooltip, GlobalStyles } from '@mui/material'
-import Editor, { type Monaco, type OnMount } from '@monaco-editor/react'
+import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react'
 import { LAYER_LANGUAGE_ID, registerLayerLanguage } from '../language/layerLanguage'
 import { installNumberScrub, type ScrubPhase } from '../language/numberScrub'
 import type { LocatedIssue } from '../types'
+
+// Its files are served with the editor (monacoPlugin.ts), not from a CDN. An
+// absolute address: its worker, started from a blob, has no other to go by.
+loader.config({ paths: { vs: new URL('monaco/vs', document.baseURI).href } })
 
 type StandaloneEditor = Parameters<OnMount>[0]
 

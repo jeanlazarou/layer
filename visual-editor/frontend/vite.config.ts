@@ -1,10 +1,11 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { monacoPlugin } from './monacoPlugin'
 import { playerPlugin } from './playerPlugin'
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react(), playerPlugin()],
+  plugins: [react(), playerPlugin(), monacoPlugin()],
   // Relative asset URLs: the built editor works from any sub-path
   // (GitHub Pages serves it at /<repo>/).
   base: './',

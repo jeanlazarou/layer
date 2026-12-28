@@ -224,6 +224,7 @@ push and again against the live site after each Pages deploy.
 
 ## Known limitations
 
-- Monaco is loaded from a CDN by `@monaco-editor/react`, so the editor needs network access on first load.
+- Monaco's files are served with the editor (`frontend/monacoPlugin.ts` copies them from the `monaco-editor` package),
+  not from a CDN, and so is the Roboto font: the editor loads nothing from other sites.
 - Programs run on the main thread; a very long computation blocks the page until it finishes. Runaway
   recursion stops with an error at a depth of 20,000 calls.
