@@ -32,7 +32,7 @@ const CATEGORIES: (Omit<ExampleCategory, 'examples'> & { ids: string[] })[] = [
     title: 'Pictures',
     description: 'They move, and every layer can be switched while they play.',
     pictures: true,
-    ids: ['scene_lyrics', 'scene_fireworks', 'scene_city', 'scene_spiral', 'scene_space'],
+    ids: ['scene_lyrics', 'scene_song', 'scene_fireworks', 'scene_city', 'scene_spiral', 'scene_space'],
   },
   {
     title: 'Apps',

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:player": "vite build --config vite.embed.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc -p e2e/tsconfig.json",
     "lint": "eslint src e2e --ext ts,tsx --report-unused-disable-directives",

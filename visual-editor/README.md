@@ -111,6 +111,34 @@ from the disk in any recent browser; nothing is fetched.
 Condition variables keep the values they have in the editor when you export. Files the program writes with the
 data layer are kept in the browser too; the ones written in the editor are not in the page.
 
+## A picture in another app
+
+`pnpm build:player` writes the player as a library in `frontend/dist-player/`, for another web app to copy:
+`layer-player.js` (one module, no dependencies), its types, and the interpreter `layer.wasm.gz` (1.4 MB), which the
+app loads itself. The pictures are `.layer` files, as **Save** writes them.
+
+```js
+import { startLayer, playPicture } from './layer-player.js'
+
+await startLayer(await (await fetch('layer.wasm.gz')).arrayBuffer()) // once per page
+const picture = playPicture(box, source, {
+  data: { lines: [{ start: 1.2, end: 3.9, text: 'the night is a layer' }] },
+  time: () => audio.currentTime,
+  onProblem: problem => console.error(problem),
+})
+picture.update({ lines: otherLines })
+picture.stop()
+```
+
+- **`data`** replaces what the picture's functions of the same names return: `lines` for `fn lines() = …`. It is a
+  layer on top of the picture's own, so in the editor the picture plays with the samples it was written with. Names
+  the picture has no function for (without parameters) are ignored. Values are plain data: records, lists, strings,
+  numbers, booleans.
+- **`time`** gives `t`, in seconds; the picture's `duration` then doesn't apply. Without it the picture runs by itself.
+- When a frame fails, the last good one stays and `onProblem` says why; it gets `''` when frames work again.
+
+*Song* (`examples/scene_song.layer`) is made for this: it takes `lines`, `colours` and `background`.
+
 ## Interactive apps
 
 When the main expression returns `app({init, update, view})`, the Output panel runs the app:
@@ -145,8 +173,10 @@ frontend/src/
   uiXml.ts, padSpec.ts        views and xy_pads as data, shared by the editor and the player
   player/                     the script of exported pages: plain DOM, no React
     page.ts                   starts the interpreter, then shows a picture, an app or a result
+    run.ts                    makes a .layer file ready to run, with data from outside
     picture.ts                plays a picture in a box
     view.ts                   draws a view, keeping the elements that are there
+    embed.ts                  the player as a library for other apps (pnpm build:player)
   defaults.ts                 the project New project gives
   examples.ts                 bundles ../../examples/*.layer, their categories, the one a first visit opens
   storage.ts                  localStorage workspace

@@ -4,6 +4,8 @@ import type { Issue, RunResult } from '../types'
 /** A pause between two frames longer than this (a hidden tab) doesn't count. */
 const LONGEST_GAP_S = 1
 
+const inMilliseconds = (seconds: number) => Math.round(seconds * 1000) / 1000
+
 /** Runs the program at a time, in seconds. */
 export type Draw = (t: number) => RunResult
 
@@ -21,12 +23,17 @@ export class Picture {
   private readonly canvas = document.createElement('canvas')
   private readonly observer = new ResizeObserver(() => this.paint())
 
-  /** `onProblem` is told when frames start to fail, and when they work again (no issues). */
+  /**
+   * `onProblem` is told when frames start to fail, and when they work again (no
+   * issues). With a `clock`, the time is what it says, in seconds.
+   */
   constructor(
     private readonly box: HTMLElement,
     private draw: Draw,
     private readonly onProblem: (issues: Issue[]) => void,
+    private readonly clock?: () => number,
   ) {
+    if (clock) this.t = inMilliseconds(clock())
     this.canvas.setAttribute('role', 'img')
     box.append(this.canvas)
     this.observer.observe(box)
@@ -55,9 +62,8 @@ export class Picture {
     const elapsed = (now - this.last) / 1000
     this.last = now
     if (!this.playing) return
-    if (elapsed < LONGEST_GAP_S) {
-      this.t = Math.round(((this.t + elapsed) % (this.scene?.duration ?? Infinity)) * 1000) / 1000
-    }
+    if (this.clock) this.t = inMilliseconds(this.clock())
+    else if (elapsed < LONGEST_GAP_S) this.t = inMilliseconds((this.t + elapsed) % (this.scene?.duration ?? Infinity))
     this.report(this.show(this.draw))
   }
 

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { build } from 'vite'
 
 // Each test starts from a fresh browser context: localStorage is empty and the
 // editor opens on a picture. Most tests then start a new project, which is the
@@ -870,7 +871,7 @@ test('examples are grouped in a dialog, and pictures show what they draw', async
   await page.getByRole('button', { name: 'Examples' }).click()
   const dialog = page.getByRole('dialog', { name: 'Examples' })
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Pictures', 'Apps', 'Combining layers', 'Language basics'])
-  await expect(dialog.getByRole('region', { name: 'Pictures' }).locator('canvas')).toHaveCount(5)
+  await expect(dialog.getByRole('region', { name: 'Pictures' }).locator('canvas')).toHaveCount(6)
   await expect(dialog.getByRole('region', { name: 'Apps' }).getByRole('button', { name: /^Todo list/ })).toBeVisible()
 
   await dialog.getByRole('button', { name: 'Spiral' }).click()
@@ -1055,4 +1056,56 @@ test('exporting a plain program shows its logs and result; one with errors is no
   const result = await openExported(page, testInfo)
   await expect(result.locator('main')).toContainText('[INFO] factorial(5)')
   await expect(result.locator('.result')).toHaveText('120')
+})
+
+// ── The player in another app ────────────────────────────────────────────────
+
+test('another app shows a picture with its own data and clock', async ({ page }) => {
+  await build({ configFile: 'vite.embed.config.ts', logLevel: 'warn' })
+  const files: Record<string, { path: string } | { body: string; contentType: string }> = {
+    'index.html': { contentType: 'text/html', body: '<!DOCTYPE html><div id="box" style="position: relative; width: 800px; height: 450px"></div>' },
+    'layer-player.js': { path: 'dist-player/layer-player.js' },
+    'layer.wasm.gz': { path: 'dist-player/layer.wasm.gz' },
+    'song.layer': { path: '../../examples/scene_song.layer' },
+  }
+  await page.route('**/embed/*', route => route.fulfill(files[route.request().url().split('/').pop()!]))
+  await page.goto('./embed/index.html')
+
+  await page.evaluate(async () => {
+    const url = new URL('layer-player.js', location.href).href
+    const { startLayer, playPicture } = await import(url)
+    await startLayer(await (await fetch('layer.wasm.gz')).arrayBuffer())
+    const app = { now: 5, problems: [] as string[], picture: null as unknown }
+    app.picture = playPicture(document.getElementById('box')!, await (await fetch('song.layer')).text(), {
+      // Text that would be code in a Layer string; a name the picture has no function for.
+      data: { lines: [{ start: 1, end: 9, text: 'a{b}"' }], background: { hue: 0, sat: 100, light: 50 }, nothing: 1 },
+      time: () => app.now,
+      onProblem: (problem: string) => app.problems.push(problem),
+    })
+    Object.assign(window, { app })
+  })
+  const canvas = page.locator('#box canvas')
+  const corner = () => canvas.evaluate((c: HTMLCanvasElement) => [...c.getContext('2d')!.getImageData(0, 0, 1, 1).data])
+  await expect(canvas).toHaveAccessibleName(`Picture of ${70 + 48 + 5} shapes`)
+  expect(await corner()).toEqual([255, 0, 0, 255])
+
+  // Its clock decides the time, in both directions.
+  await page.evaluate('app.now = 20')
+  await expect(canvas).toHaveAccessibleName('Picture of 70 shapes')
+  await page.evaluate('app.now = 2')
+  await expect(canvas).toHaveAccessibleName('Picture of 123 shapes')
+
+  // No lines is not the picture's own samples; what isn't given is.
+  await page.evaluate('app.picture.update({ lines: [] })')
+  await expect(canvas).toHaveAccessibleName('Picture of 70 shapes')
+  await expect.poll(corner).not.toEqual([255, 0, 0, 255])
+  expect(await page.evaluate('app.problems')).toEqual([])
+
+  // Data that doesn't fit says so, and the last picture stays.
+  await page.evaluate('app.picture.update({ lines: 3 })')
+  await expect.poll(() => page.evaluate('app.problems.length')).toBe(1)
+  await expect(canvas).toHaveAccessibleName('Picture of 70 shapes')
+
+  await page.evaluate('app.picture.stop()')
+  await expect(page.locator('#box')).toBeEmpty()
 })

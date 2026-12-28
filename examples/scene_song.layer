@@ -1,0 +1,131 @@
+# Song — lyrics in time with the music
+# lines, colours and background are samples: an app that shows this picture can replace them with a real song.
+
+@layers [core, ui, dust, rings, words, sung, arrive, float, neon] blend: {paint: collect, effect: chain, glyph: chain}
+
+@layer core {
+    # What a song gives. start and end are in seconds, like t.
+    fn lines() = [
+        {start: 0.5, end: 3.5, text: "the night is a layer over the day"},
+        {start: 4, end: 7, text: "peel it slowly"},
+        {start: 7.5, end: 11, text: "there are colours underneath"},
+        {start: 11.5, end: 15, text: "and under the colours, a song"}
+    ]
+    fn colours() = [{hue: 185, sat: 95, light: 65}, {hue: 320, sat: 95, light: 68}, {hue: 45, sat: 95, light: 62}]
+    fn background() = {hue: 250, sat: 45, light: 7}
+
+    fn colour(i) = nth(colours(), i % length(colours()))
+
+    # The line to show, in a list: empty before the first one and in long silences.
+    fn showing(t) =
+        let begun = filter(λ(l) -> l.start <= t, lines()) in
+        let i = length(begun) - 1 in
+        if i < 0 then []
+        else let l = nth(begun, i) in
+        if t < l.end + 0.8 then [{index: i, text: l.text, start: l.start, end: l.end}] else []
+
+    # From 0 when something begins to 1 when it is over.
+    fn part(from, to, t) = if to <= from then 1 else max(0, min(1, (t - from) / (to - from)))
+
+    # Every layer that defines paint adds shapes; one that defines glyph changes a letter,
+    # knowing its line and where it is in it (at, from 0 to 1); one that defines effect
+    # changes the whole picture.
+    fn paint(t) = []
+    fn glyph(s, line, at, t) = s
+    fn effect(shapes, t) = shapes
+
+    fn picture(t) = effect(flatten(reverse(paint(t))), t)
+}
+
+@layer dust {
+    # Specks in the song's colours, drifting up.
+    fn speck(i, t) =
+        let c = colour(i) in
+        circle({
+            x: random(i, 1) * 800 - 400 + 20 * sin(t / 2 + i),
+            y: 235 - (random(i, 2) * 470 + t * (6 + 14 * random(i, 3))) % 470,
+            size: 1 + random(i, 4) * 2.5,
+            hue: c.hue, sat: c.sat, light: c.light,
+            alpha: 0.35 + 0.3 * sin(t + i)
+        })
+
+    fn paint(t) = map(λ(i) -> speck(i, t), range(70))
+}
+
+@layer rings {
+    # A line begins: a ring of dots opens.
+    fn ring(line, t) =
+        let c = colour(line.index) in
+        let p = part(line.start, line.start + 1.6, t) in
+        map(λ(k) -> circle({
+            x: cos(k * 0.1309 + p) * 520 * p,
+            y: sin(k * 0.1309 + p) * 520 * p,
+            size: 1 + 5 * p, hue: c.hue, sat: c.sat, light: c.light, alpha: 0.7 * (1 - p)
+        }), range(48))
+
+    fn paint(t) = map(λ(line) -> ring(line, t), showing(t))
+}
+
+@layer words {
+    # The words in rows of about 18 letters.
+    fn add_word(rows, word) =
+        let last = nth(rows, length(rows) - 1) in
+        if str_length(last) + str_length(word) < 18
+        then concat(take(length(rows) - 1, rows), [str_concat(str_concat(last, " "), word)])
+        else concat(rows, [word])
+    fn rows(text) = let words = split(" ", text) in fold(add_word, [head(words)], tail(words))
+
+    # One row; before is how many letters come before it, all how many the line has.
+    fn row_of(line, chars, before, all, y, size, t) =
+        let c = colour(line.index) in
+        map(λ(i) -> glyph(label({
+            text: nth(chars, i), x: (i - (length(chars) - 1) / 2) * size * 0.64, y: y, size: size,
+            hue: c.hue, sat: c.sat, light: c.light
+        }), line, (before + i) / all, t), range(length(chars)))
+
+    fn write(line, t) =
+        let rs = map(λ(r) -> split("", r), rows(line.text)) in
+        let lengths = map(length, rs) in
+        let size = min(74, min(340 / length(rs), 1150 / max(1, fold(max, 0, lengths)))) in
+        map(λ(k) -> row_of(line, nth(rs, k), fold(λ(a, b) -> a + b, 0, take(k, lengths)), max(1, fold(λ(a, b) -> a + b, 0, lengths)),
+            (k - (length(rs) - 1) / 2) * size * 1.25, size, t), range(length(rs)))
+
+    fn paint(t) = map(λ(line) -> write(line, t), showing(t))
+}
+
+@layer sung {
+    # Letters light up as they are sung.
+    fn glyph(s, line, at, t) =
+        let on = part(at, at + 0.12, part(line.start, line.end, t) * 1.12) in
+        {s | alpha: s.alpha * (0.3 + 0.7 * on), scale: s.scale * (1 + 0.18 * sin(on * 3.1416))}
+}
+
+@layer arrive {
+    # Letters rise into place one after the other, and fade when the line is over.
+    fn glyph(s, line, at, t) =
+        let begin = line.start + at * 0.4 in
+        let p = part(begin, begin + 0.5, t) in
+        let left = (1 - p) * (1 - p) in
+        {s | y: s.y + 90 * left, rotate: s.rotate + left, alpha: s.alpha * p * (1 - part(line.end + 0.2, line.end + 0.8, t))}
+}
+
+@layer float {
+    fn glyph(s, line, at, t) = {s | y: s.y + 7 * sin(at * 9 + t * 2), rotate: s.rotate + 0.05 * cos(at * 9 + t * 2)}
+}
+
+@layer neon {
+    fn glyph(s, line, at, t) = {s | glow: 16}
+}
+
+# Hidden: click its eye.
+@layer mirror {
+    # The picture again, faint and moving, as in water.
+    fn effect(shapes, t) =
+        flatten([map(λ(s) -> {s | y: s.y * 0.7 - 70, scale: s.scale * 0.7}, shapes),
+                 map(λ(s) -> {s | y: 150 - s.y * 0.35 + 3 * sin(s.x / 20 + t * 3), scale: s.scale * 0.6, rotate: 0 - s.rotate, alpha: s.alpha * 0.25}, shapes)])
+}
+
+scene({duration: 16, background: background(), shapes: picture(t)})
+
+# Define: t=2
+# Result: <scene: 150 shapes>
