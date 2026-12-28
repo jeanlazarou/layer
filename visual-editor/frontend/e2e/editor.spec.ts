@@ -7,6 +7,12 @@ import { build } from 'vite'
 // editor opens on a picture. Most tests then start a new project, which is the
 // default one (debug wrapping core.factorial).
 
+// Nothing may depend on another site: one that is slow would fail tests at random.
+test.beforeEach(async ({ context, baseURL }) => {
+  const own = new URL(baseURL!).origin
+  await context.route(url => /^https?:$/.test(url.protocol) && url.origin !== own, route => route.abort())
+})
+
 /** Open the editor on the default project. */
 async function openEditor(page: Page) {
   await visitEditor(page)

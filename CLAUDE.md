@@ -197,7 +197,8 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   (`components/ConditionVariables.tsx`) paints `conditionGrid` (`runner.ConditionGrid`: the conditions
   evaluated over a grid, no layer code run); variable changes re-run through `LiveRuns`.
 - Layer colors: core green, ui blue, debug orange, data purple.
-- Browser tests live in `e2e/editor.spec.ts`. They drive Monaco through `window.monaco` (`setCode` helper),
+- Browser tests live in `e2e/editor.spec.ts`. Requests to other sites are blocked in them; Monaco is served by the editor
+  itself (`monacoPlugin.ts`), never by a CDN. They drive Monaco through `window.monaco` (`setCode` helper),
   navigate to `'./'` (never `'/'`, which breaks under the Pages sub-path), and find controls by role/label —
   keep MUI `Tooltip` titles and button texts stable or update the tests with them.
 
