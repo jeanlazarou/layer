@@ -31,6 +31,7 @@ node test_wasm_node.js                 # smoke-test the WASM build (run after bu
 cd visual-editor/frontend              # package manager: pnpm
 pnpm dev                               # http://localhost:5173
 pnpm typecheck && pnpm lint && pnpm build   # typecheck/lint also cover e2e/
+pnpm build:player                      # dist-player/: the picture player for other apps (src/player/embed.ts)
 pnpm test:e2e                          # Playwright: builds, serves dist/ on :4173, runs e2e/*.spec.ts
 E2E_BASE_URL=https://jeanlazarou.github.io/layer/ pnpm test:e2e   # against the deployed site
 ```
@@ -177,6 +178,10 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   `wasm/interpreter.ts` with the editor. A new ui component needs drawing twice: `UIPreview.tsx` and
   `player/view.ts`, which must reuse elements (a recreated input loses the focus at every key). The e2e tests open
   the exported file from the disk, offline.
+- Player for other apps (`src/player/embed.ts`, `vite.embed.config.ts`): `gig_anim` keeps a copy of `dist-player/`
+  (rebuild and copy it after changing the player, `program.ts`, `scene.ts` or the interpreter). Data from outside is a
+  layer on top (`withData` in `player/run.ts`) whose functions return variables: never put values in source text. Only
+  functions without parameters are replaced. The types in `embed.ts` can't refer to other files.
 - Examples (`src/examples.ts`, `components/ExamplesDialog.tsx`): put a new `examples/*.layer` in a category there.
   A picture's thumbnail is a preview run at the `t` of its `# Define: t=…`. A first visit (nothing saved) opens
   `START_EXAMPLE`; the e2e `openEditor` helper then clicks New project to get the factorial, `visitEditor` doesn't.

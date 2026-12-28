@@ -11,6 +11,7 @@
 # production
 /build
 /dist
+/dist-player
 
 # misc
 .DS_Store

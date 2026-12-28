@@ -1,11 +1,12 @@
 // The script of an exported page (src/exportPage.ts puts it there, with the
 // interpreter and the program). It runs without the editor and without a
 // network: no React, no Material UI, nothing fetched.
-import { buildProgram, conditionNames, describeLocation, locateIssue, projectFromSplit, switchableLayers, type Program } from '../program'
+import { switchableLayers } from '../program'
 import type { ExportedProgram } from '../exportPage'
-import type { Issue, Layer, RunResult, SplitResult } from '../types'
-import { callInterpreter, completeRun, startInterpreter } from '../wasm/interpreter'
+import type { RunResult } from '../types'
+import { startInterpreter } from '../wasm/interpreter'
 import { Picture } from './picture'
+import { gunzip, prepare, readProgram, type Prepared } from './run'
 import { createView } from './view'
 
 /** The controls of a picture hide when the pointer rests this long. */
@@ -22,35 +23,12 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', 
 }
 
 /** The interpreter: gzip, then base64. */
-async function unpack(text: string): Promise<ArrayBuffer> {
-  if (!('DecompressionStream' in window)) throw new Error('this page needs a more recent browser')
-  const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0))
-  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-}
-
-/** One line per issue, with the layer it is in. */
-const describe = (issues: Issue[], program: Program, layers: Layer[]) =>
-  issues.map(issue => [describeLocation(locateIssue(issue, program), layers), issue.message].filter(Boolean).join('  ')).join('\n')
+const unpack = (text: string) => gunzip(Uint8Array.from(atob(text), c => c.charCodeAt(0)))
 
 async function start() {
   const { name, source, vars }: ExportedProgram = JSON.parse(embedded('program'))
   await startInterpreter(await unpack(embedded('interpreter')))
-  const split = callInterpreter<SplitResult>('parseLayerFile', source)
-  if (!split.success) throw new Error(split.errors?.map(e => e.message).join('\n') || 'the program could not be read')
-  const project = projectFromSplit(split)
-
-  // As the editor runs it: the active layers, the variables their conditions read, and t for pictures.
-  const prepare = (layers: Layer[]) => {
-    const program = buildProgram(layers, project.mainCode, project.blend)
-    const names = conditionNames(layers)
-    const set = Object.fromEntries(Object.entries(vars).filter(([v]) => names.has(v)))
-    const run = (options: { model?: unknown; messages?: unknown[]; t?: number } = {}): RunResult => {
-      const { t = 0, ...app } = options
-      return completeRun(callInterpreter('executeLayer', program.source, JSON.stringify({ ...app, vars: program.usesScene ? { ...set, t } : set })))
-    }
-    return { program, run, describe: (issues: Issue[]) => describe(issues, program, layers) }
-  }
-  type Prepared = ReturnType<typeof prepare>
+  const project = readProgram(source)
 
   const storageKey = `layer-app:${name}`
 
@@ -105,7 +83,7 @@ async function start() {
     const toggle = (id: string) => {
       const next = layers.map(l => (l.id === id ? { ...l, enabled: !l.enabled } : l))
       const layer = next.find(l => l.id === id)!
-      const prepared = prepare(next)
+      const prepared = prepare(project, next, vars)
       const issues = picture.use(t => prepared.run({ t }))
       if (issues.length > 0) {
         note.textContent = `${layer.name} stays ${layer.enabled ? 'off' : 'on'}: ${prepared.describe(issues)}`
@@ -173,7 +151,7 @@ async function start() {
   }
 
   document.title = name || 'Layer'
-  const prepared = prepare(project.layers)
+  const prepared = prepare(project, project.layers, vars)
 
   const kept = recall(storageKey)
   if (kept !== undefined) {

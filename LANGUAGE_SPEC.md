@@ -1963,6 +1963,9 @@ scene({shapes: effect(dots(t), t)})
 - `scene` also takes `width`, `height` (800 × 450), `duration` (30 seconds, then `t` starts again) and `background`
   (`{hue, sat, light}`). Shapes are drawn in order, the last one on top; lists in `shapes` may be nested.
 - Conditions of `@layers` can read `t`: a layer is then on for part of the time.
+- **Data from outside.** An app that shows a picture can give it data (see "A picture in another app" in
+  `visual-editor/README.md`). The picture declares what it takes as functions without parameters that return samples,
+  `fn lines() = [{start: 0, end: 3, text: "…"}]`; the app's data is a layer on top that replaces them.
 
 ### Interactive apps
 
