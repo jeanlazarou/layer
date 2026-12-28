@@ -13,9 +13,11 @@ import {
   MenuItem,
   ListItemText,
   Select,
+  Snackbar,
 } from '@mui/material'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import SaveIcon from '@mui/icons-material/Save'
+import WebAssetIcon from '@mui/icons-material/WebAsset'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import NoteAddIcon from '@mui/icons-material/NoteAdd'
 import AccountTreeIcon from '@mui/icons-material/AccountTree'
@@ -36,6 +38,7 @@ import Stage from './components/Stage'
 import ConditionVariables, { type VarsChange } from './components/ConditionVariables'
 import { describeProgram, runProgram, splitLayerFile, type Vars } from './wasm/layerWasm'
 import { buildProgram, conditionNames, describeLocation, locateIssue, normalizeOrder, projectFromSplit, serializeProject, type Program } from './program'
+import { exportPage } from './exportPage'
 import { loadWorkspace, saveWorkspace } from './storage'
 import type { ScrubPhase } from './language/numberScrub'
 import { addDefinition, passThrough, repatchReference, wrapInLayer, type Code } from './repatch'
@@ -67,6 +70,15 @@ function describeBlend(blend: BlendSettings): string {
     ...(n ? [`${n} per-function blend mode${n === 1 ? '' : 's'}`] : []),
   ]
   return parts.length ? `, ${parts.join(', ')}` : ''
+}
+
+function download(name: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 function App() {
@@ -567,14 +579,31 @@ function App() {
   }
 
   const handleSave = () => {
-    const blob = new Blob([serializeProject(layers, mainCode, blend, header)], { type: 'text/plain' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${projectName || 'program'}.layer`
-    a.click()
-    URL.revokeObjectURL(url)
-    setOutput(prev => ({ ...prev, notice: `Saved ${a.download} (hidden layers are kept, but not listed in @layers)` }))
+    const name = `${projectName || 'program'}.layer`
+    download(name, serializeProject(layers, mainCode, blend, header), 'text/plain')
+    setOutput(prev => ({ ...prev, notice: `Saved ${name} (hidden layers are kept, but not listed in @layers)` }))
+  }
+
+  // The program as a page that runs without the editor (src/exportPage.ts).
+  const [exporting, setExporting] = useState(false)
+  const [exportNote, setExportNote] = useState<string | null>(null)
+  const handleExport = async () => {
+    setExporting(true)
+    try {
+      // A program with check errors is still described: look at the errors.
+      const [error] = (await describeProgram(program.source, runVars)).errors
+      if (error) {
+        setExportNote(`Not exported, the program has errors: ${describeLocation(locateIssue(error, program), layers)} ${error.message}`)
+        return
+      }
+      const name = `${projectName || 'program'}.html`
+      download(name, await exportPage({ name: projectName, source: serializeProject(layers, mainCode, blend, header), vars }, program.usesScene), 'text/html')
+      setExportNote(`Exported ${name}. It opens in any recent browser, without a network.`)
+    } catch (error) {
+      setExportNote(`Not exported: ${error instanceof Error ? error.message : error}`)
+    } finally {
+      setExporting(false)
+    }
   }
 
   const handleNew = () => {
@@ -726,6 +755,13 @@ function App() {
               <SaveIcon />
             </IconButton>
           </Tooltip>
+          <Tooltip title="Export as a web page: one file that runs without the editor">
+            <span>
+              <IconButton color="inherit" aria-label="Export as a web page" onClick={() => void handleExport()} disabled={exporting}>
+                <WebAssetIcon />
+              </IconButton>
+            </span>
+          </Tooltip>
           <Tooltip title="Program graph: the whole program as patched modules">
             <IconButton
               color="inherit"
@@ -762,6 +798,8 @@ function App() {
           void loadSource(example.source, example.id)
         }}
       />
+
+      <Snackbar open={exportNote !== null} message={exportNote} autoHideDuration={6000} onClose={(_, reason) => reason !== 'clickaway' && setExportNote(null)} />
 
       <input type="file" ref={fileInputRef} accept=".layer" style={{ display: 'none' }} onChange={handleFileChange} />
 

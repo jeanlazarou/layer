@@ -1,0 +1,41 @@
+html { color-scheme: light; background: #fff; color: #222; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+pre { margin: 0; font: 13px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid #2196f3; outline-offset: 2px; }
+
+/* A picture: black around it, controls that hide. */
+html.scene { color-scheme: dark; background: #000; }
+html.scene body { overflow: hidden; }
+.picture { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+.bar { position: fixed; inset: auto 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 32px 16px 16px; background: linear-gradient(transparent, #000c); transition: opacity 0.3s; }
+.bar button { padding: 3px 10px; border: 1px solid #888; border-radius: 4px; background: #000a; color: #ddd; font: 13px/1.5 ui-monospace, Menlo, monospace; }
+.bar button[aria-pressed] { border-color: var(--color); }
+.bar button[aria-pressed="true"] { background: var(--color); color: #fff; }
+.bar .note { flex-basis: 100%; text-align: center; color: #ffb74d; }
+.bar .note:empty { display: none; }
+.idle, .idle * { cursor: none !important; }
+.idle .bar:not(:focus-within) { opacity: 0; pointer-events: none; }
+
+/* An app, a view or a plain result. */
+main { max-width: 720px; margin: 0 auto; padding: 24px 16px 0; }
+main p { margin: 0 0 4px; }
+main button { padding: 6px 16px; margin: 0 8px 8px 0; border: 0; border-radius: 4px; background: #1976d2; color: #fff; font-weight: 500; }
+main button:hover { background: #1565c0; }
+main button:disabled { background: #ddd; color: #777; cursor: default; }
+main canvas { display: block; max-width: 100%; }
+.view { margin-bottom: 16px; padding: 16px; border: 1px solid #ccd6e0; border-radius: 8px; background: #f8fafc; }
+.view h2 { margin: 0 0 8px; font-size: 1.2rem; line-height: 1.3; }
+.row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
+.column { display: flex; flex-direction: column; align-items: stretch; }
+.column > button { align-self: flex-start; }
+.field { display: inline-block; margin: 0 8px 8px 0; vertical-align: bottom; }
+.field span { display: block; font-size: 0.8rem; color: #555; }
+.field input { box-sizing: border-box; max-width: 100%; padding: 6px 10px; border: 1px solid #aaa; border-radius: 4px; background: #fff; font: inherit; }
+.pad { display: grid; justify-items: start; margin-bottom: 12px; font: 12px/1.6 ui-monospace, Menlo, monospace; color: #555; }
+.pad svg { border-radius: 6px; background: #0d0d10; cursor: crosshair; touch-action: none; }
+.pad svg[aria-disabled="true"] { opacity: 0.7; cursor: default; }
+.result { font-size: 1.2rem; }
+#player > .note { max-width: 720px; margin: 16px auto; padding: 0 16px; box-sizing: border-box; color: #b71c1c; }
+.again { display: block; margin: 16px auto; border: 0; background: none; color: #666; font-size: 0.85rem; text-decoration: underline; }

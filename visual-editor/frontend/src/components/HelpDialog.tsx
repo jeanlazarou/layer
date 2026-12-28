@@ -156,7 +156,7 @@ app({init: {count: 0, step: 1}, update: update, view: page})`}</Code>
         <Typography variant="body2">
           <strong>⌘/Ctrl + Enter</strong> runs the program. Hold <strong>⌥/Alt</strong> over a number and drag sideways to change it:
           the program re-runs as you drag (Shift: steps of 10). Your work is saved in this browser automatically; use Save to download a{' '}
-          <code>.layer</code> file you can run with the CLI.
+          <code>.layer</code> file you can run with the CLI, or Export for a web page that runs by itself, without a network.
         </Typography>
       </Section>
 

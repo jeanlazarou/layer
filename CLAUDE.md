@@ -171,6 +171,12 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   (`Program.usesScene` decides whether `t` is passed). The stage re-runs by itself after any change, so App's own
   re-runs do nothing then (`rerun`, `rerunNowRef`). App only sees the time in quarter seconds (`sceneTime`), and
   only when a condition reads `t`. Shapes must keep every field: effects use `{s | ...}`, which can't add one.
+- Exported pages (`src/exportPage.ts`): one `.html` with the gzipped interpreter, the `.layer` source and the player,
+  `src/player/page.ts`, bundled into a string by `playerPlugin.ts` (`virtual:player`). The player must not import
+  React or MUI, nor fetch anything; it shares `program.ts`, `scene.ts`, `uiXml.ts`, `padSpec.ts` and
+  `wasm/interpreter.ts` with the editor. A new ui component needs drawing twice: `UIPreview.tsx` and
+  `player/view.ts`, which must reuse elements (a recreated input loses the focus at every key). The e2e tests open
+  the exported file from the disk, offline.
 - Examples (`src/examples.ts`, `components/ExamplesDialog.tsx`): put a new `examples/*.layer` in a category there.
   A picture's thumbnail is a preview run at the `t` of its `# Define: t=…`. A first visit (nothing saved) opens
   `START_EXAMPLE`; the e2e `openEditor` helper then clicks New project to get the factorial, `visitEditor` doesn't.

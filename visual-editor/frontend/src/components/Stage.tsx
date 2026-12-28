@@ -7,7 +7,7 @@ import FullscreenIcon from '@mui/icons-material/Fullscreen'
 import { Errors, Logs } from './OutputConsole'
 import { drawScene, fitCanvas, type Scene } from '../scene'
 import { runProgram, type Vars } from '../wasm/layerWasm'
-import { definedFunctions, locateIssue, type Program } from '../program'
+import { locateIssue, switchableLayers, type Program } from '../program'
 import type { ConditionState, Layer, LocatedIssue } from '../types'
 
 /** A frame slower than this pauses the picture: programs run on the main thread. */
@@ -179,8 +179,7 @@ const Stage: React.FC<StageProps> = props => {
     setPlaying(p => !p)
   }
 
-  // The layers worth switching while it plays, on the keys 1 to 9.
-  const switches = layers.filter(l => l.name !== 'core' && definedFunctions(l.code).size > 0)
+  const switches = switchableLayers(layers)
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const layer = /^[1-9]$/.test(e.key) ? switches[Number(e.key) - 1] : undefined
