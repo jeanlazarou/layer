@@ -62,6 +62,11 @@ export function definedFunctions(code: string): Set<string> {
   return names
 }
 
+/** The layers worth switching while a picture plays, on the keys 1 to 9. */
+export function switchableLayers(layers: Layer[]): Layer[] {
+  return layers.filter(l => l.name !== 'core' && definedFunctions(l.code).size > 0)
+}
+
 const isBlendMode = (m: unknown): m is BlendMode => BLEND_MODES.some(b => b.value === m)
 
 /**

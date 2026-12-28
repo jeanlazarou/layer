@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { pathToFileURL } from 'node:url'
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 
 // Each test starts from a fresh browser context: localStorage is empty and the
 // editor opens on a picture. Most tests then start a new project, which is the
@@ -940,4 +941,118 @@ test('a picture that becomes another result goes back to the output panel', asyn
   await setCode(page, 'length(picture(0))')
   await expect(output(page)).toContainText('⇒ 170')
   await expect(picture(page)).toHaveCount(0)
+})
+
+// ── Export as a web page ─────────────────────────────────────────────────────
+
+/** Export the current project and open the file from the disk, without a network. */
+async function openExported(page: Page, testInfo: TestInfo) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export as a web page' }).click()])
+  const file = testInfo.outputPath(download.suggestedFilename())
+  await download.saveAs(file)
+  await expect(page.getByText(`Exported ${download.suggestedFilename()}.`)).toBeVisible()
+  const exported = await page.context().newPage()
+  await page.context().setOffline(true)
+  await exported.goto(pathToFileURL(file).href)
+  return exported
+}
+
+/** Changes from one moment to the next while a picture plays. */
+const pixels = (page: Page) => page.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL())
+
+test('an exported picture plays without the editor, and the keys switch its layers', async ({ page }, testInfo) => {
+  await visitEditor(page)
+  await expect(page.getByRole('img', { name: /Picture of/ })).toBeVisible()
+  const picture = await openExported(page, testInfo)
+  await expect(picture).toHaveTitle('scene_lyrics')
+  await expect(picture.getByRole('img', { name: /Picture of/ })).toBeVisible()
+  const before = await pixels(picture)
+  await expect.poll(() => pixels(picture)).not.toBe(before)
+
+  // Space pauses, also after a click on a control.
+  const stars = picture.getByRole('button', { name: 'Switch stars' })
+  await stars.click()
+  await expect(stars).toHaveAttribute('aria-pressed', 'false')
+  await picture.keyboard.press(' ')
+  await expect(picture.getByRole('button', { name: 'Play' })).toBeVisible()
+  await expect(stars).toHaveAttribute('aria-pressed', 'false')
+  const paused = await pixels(picture)
+
+  // A layer switches while it is paused, also one that was hidden in the editor.
+  await picture.keyboard.press('7')
+  await expect(picture.getByRole('button', { name: 'Switch kaleidoscope' })).toHaveAttribute('aria-pressed', 'true')
+  expect(await pixels(picture)).not.toBe(paused)
+  await picture.keyboard.press('7')
+  expect(await pixels(picture)).toBe(paused)
+
+  // The controls hide when the pointer rests, and come back when it moves.
+  const bar = picture.locator('.bar')
+  await expect(bar).toHaveCSS('opacity', '0')
+  await picture.mouse.move(300, 300)
+  await expect(bar).toHaveCSS('opacity', '1')
+})
+
+test('an exported picture keeps playing when a layer cannot be switched on', async ({ page }, testInfo) => {
+  await openPicture(page)
+  await page.getByRole('button', { name: 'Examples' }).click()
+  await page.getByRole('dialog', { name: 'Examples' }).getByRole('button', { name: 'Spiral' }).click()
+  await layerCard(page, 'squares').click()
+  await setCode(page, 'fn effect(shapes, t) = [nth(shapes, 100000)]')
+  const picture = await openExported(page, testInfo)
+  const squares = picture.getByRole('button', { name: 'Switch squares' })
+  await squares.click()
+  await expect(picture.getByRole('status')).toContainText('squares stays off: squares:1:')
+  await expect(squares).toHaveAttribute('aria-pressed', 'false')
+  const before = await pixels(picture)
+  await expect.poll(() => pixels(picture)).not.toBe(before)
+})
+
+test('an exported app keeps its model between visits, until it starts again', async ({ page }, testInfo) => {
+  await visitEditor(page)
+  await openExample(page, /^Todo list/)
+  const app = await openExported(page, testInfo)
+  const draft = app.getByPlaceholder('What needs doing?')
+  await draft.pressSequentially('milk')
+  await expect(draft).toBeFocused() // each letter is a message, and draws the view again
+  await app.getByRole('button', { name: 'Add' }).click()
+  await expect(draft).toHaveValue('')
+  await app.getByRole('button', { name: '☐ milk' }).click()
+  await expect(app.getByText('1 items, 1 done')).toBeVisible()
+
+  await app.reload()
+  await expect(app.getByRole('button', { name: '☑ milk' })).toBeVisible()
+  app.once('dialog', dialog => void dialog.accept())
+  await app.getByRole('button', { name: 'Start again' }).click()
+  await expect(app.getByText('0 items, 0 done')).toBeVisible()
+  await expect(app.getByRole('button', { name: 'Start again' })).toBeHidden()
+})
+
+test('an exported xy_pad follows a drag and the arrow keys', async ({ page }, testInfo) => {
+  await visitEditor(page)
+  await openExample(page, /^Rectangle/)
+  const app = await openExported(page, testInfo)
+  const pad = app.getByRole('slider', { name: 'Size' })
+  const box = (await pad.boundingBox())!
+  await pad.hover()
+  await app.mouse.down()
+  await app.mouse.move(box.x + box.width - 1, box.y + 40, { steps: 5 })
+  await app.mouse.move(box.x + box.width - 1, box.y + 1, { steps: 5 })
+  await app.mouse.up()
+  await expect(app.getByText('10 × 10: area 100, perimeter 40')).toBeVisible()
+  await app.keyboard.press('ArrowLeft')
+  await expect(app.getByText('9 × 10: area 90, perimeter 38')).toBeVisible()
+  await expect(pad).toHaveAttribute('aria-valuetext', 'width 9, height 10')
+})
+
+test('exporting a plain program shows its logs and result; one with errors is not exported', async ({ page }, testInfo) => {
+  await openEditor(page)
+  await setCode(page, 'fn factorial(n) = nope(n)')
+  await page.getByRole('button', { name: 'Export as a web page' }).click()
+  await expect(page.getByText("Not exported, the program has errors: core:1:19 undefined name 'nope'")).toBeVisible()
+
+  // Text that would end a script element stays text.
+  await setCode(page, `${CORE_FACTORIAL}\n\n# </script><!-- <script>`)
+  const result = await openExported(page, testInfo)
+  await expect(result.locator('main')).toContainText('[INFO] factorial(5)')
+  await expect(result.locator('.result')).toHaveText('120')
 })

@@ -3,20 +3,8 @@
 // The Go module (layer-go/cmd/wasm) exports four functions that take source
 // text and return JSON strings; this wrapper loads the module once and
 // parses the results.
-import './browserFileSystem'
+import { callInterpreter, completeRun, internalError, startInterpreter, type InterpreterFunction } from './interpreter'
 import type { ConditionGridResult, DescribeResult, RunResult, SplitResult, VarValue } from '../types'
-
-declare global {
-  interface Window {
-    // Provided by wasm_exec.js
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    Go: any
-    executeLayer?: (source: string, appStateJSON?: string) => string
-    describeLayer?: (source: string, optionsJSON?: string) => string
-    conditionGrid?: (source: string, gridJSON: string) => string
-    parseLayerFile?: (source: string) => string
-  }
-}
 
 // Respect Vite's base path so the editor works when deployed under a
 // sub-path (e.g. GitHub Pages at /layer/).
@@ -36,16 +24,21 @@ function loadScript(src: string): Promise<void> {
 
 async function loadWasm(): Promise<void> {
   await loadScript(asset('wasm_exec.js'))
-  const go = new window.Go()
-  const response = await fetch(asset('layer.wasm'))
+  await startInterpreter(await (await fetchAsset('layer.wasm')).arrayBuffer())
+}
+
+async function fetchAsset(name: string): Promise<Response> {
+  const response = await fetch(asset(name))
   if (!response.ok) {
-    throw new Error(`Could not fetch layer.wasm (${response.status}). Run layer-go/build-wasm.sh first.`)
+    throw new Error(`Could not fetch ${name} (${response.status}). Run layer-go/build-wasm.sh first.`)
   }
-  // instantiate (not instantiateStreaming): works even when a static host
-  // serves .wasm with the wrong MIME type.
-  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject)
-  // go.run resolves only when the Go program exits, which it never does.
-  void go.run(instance)
+  return response
+}
+
+/** The interpreter's files, for an exported page. */
+export async function interpreterFiles(): Promise<{ glue: string; wasm: ArrayBuffer }> {
+  const [glue, wasm] = await Promise.all([fetchAsset('wasm_exec.js'), fetchAsset('layer.wasm')])
+  return { glue: await glue.text(), wasm: await wasm.arrayBuffer() }
 }
 
 /** Load the interpreter (idempotent). */
@@ -59,25 +52,13 @@ export function loadLayer(): Promise<void> {
   return loading
 }
 
-function internalError(message: string) {
-  return { success: false, errors: [{ kind: 'internal' as const, line: 0, column: 0, message }] }
-}
-
-async function call<T>(fn: 'executeLayer' | 'describeLayer' | 'conditionGrid' | 'parseLayerFile', ...args: string[]): Promise<T> {
+async function call<T>(fn: InterpreterFunction, ...args: string[]): Promise<T> {
   try {
     await loadLayer()
   } catch (error) {
     return internalError(`Interpreter failed to load: ${error instanceof Error ? error.message : error}`) as T
   }
-  const exported = window[fn] as ((...a: string[]) => string) | undefined
-  if (!exported) {
-    return internalError(`${fn} is not available — the interpreter may have crashed; reload the page`) as T
-  }
-  try {
-    return JSON.parse(exported(...args)) as T
-  } catch (error) {
-    return internalError(`${fn} failed: ${error instanceof Error ? error.message : error}`) as T
-  }
+  return callInterpreter<T>(fn, ...args)
 }
 
 /** The variables @layers conditions read (the CLI's -D); the ones not given start at their default. */
@@ -92,8 +73,7 @@ export type Vars = Record<string, VarValue>
  * change would do.
  */
 export async function runProgram(source: string, appState?: { model?: unknown; messages?: unknown[]; preview?: boolean; vars?: Vars }): Promise<RunResult> {
-  const result = await call<Partial<RunResult>>('executeLayer', source, ...(appState ? [JSON.stringify(appState)] : []))
-  return { success: false, errors: [], result: '', kind: 'none', logs: [], ...result }
+  return completeRun(await call<Partial<RunResult>>('executeLayer', source, ...(appState ? [JSON.stringify(appState)] : [])))
 }
 
 /** Load a program without running it and describe its layer stack. */

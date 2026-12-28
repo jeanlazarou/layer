@@ -3,6 +3,7 @@ import { Box, Typography, Button, TextField } from '@mui/material'
 import XYPad, { type PadDrag } from './XYPad'
 import SceneCanvas from './SceneCanvas'
 import type { Scene } from '../scene'
+import { parseHandler, parseXML, sameValue, type UIComponent } from '../uiXml'
 
 interface UIPreviewProps {
   /** XML produced by the ui layer (an app's current view, or a static UI). */
@@ -15,49 +16,6 @@ interface UIPreviewProps {
   onMessage?: (msg: unknown, group?: string) => void
   /** An xy_pad is dragged (its messages are sent as it moves). Absent for static UI. */
   onPadDrag?: (drag: PadDrag) => void
-}
-
-interface UIComponent {
-  type: string
-  props: Record<string, string>
-  children: (UIComponent | string)[]
-}
-
-function parseXML(xml: string): UIComponent | null {
-  const doc = new DOMParser().parseFromString(xml.trim(), 'text/xml')
-  if (doc.getElementsByTagName('parsererror').length > 0) return null
-
-  const parseNode = (node: Element): UIComponent => {
-    const props: Record<string, string> = {}
-    for (const attr of Array.from(node.attributes)) props[attr.name] = attr.value
-    const children: (UIComponent | string)[] = []
-    for (const child of Array.from(node.childNodes)) {
-      if (child.nodeType === Node.ELEMENT_NODE) {
-        children.push(parseNode(child as Element))
-      } else if (child.nodeType === Node.TEXT_NODE) {
-        const text = child.textContent?.trim()
-        if (text) children.push(text)
-      }
-    }
-    return { type: node.nodeName, props, children }
-  }
-  return parseNode(doc.documentElement)
-}
-
-/** Handlers (on_click, on_input, on_change) are rendered by the interpreter as JSON. */
-export function parseHandler(raw: string | undefined): { ok: true; value: unknown } | { ok: false } {
-  if (raw === undefined) return { ok: false }
-  try {
-    return { ok: true, value: JSON.parse(raw) }
-  } catch {
-    return { ok: false }
-  }
-}
-
-/** Two texts denote the same value of an input (so a draft like "1." is kept). */
-function sameValue(a: string, b: string, type: string | undefined): boolean {
-  if (type === 'number') return a.trim() !== '' && b.trim() !== '' && Number(a) === Number(b)
-  return a === b
 }
 
 /**

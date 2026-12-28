@@ -79,6 +79,8 @@ URLs, so a sub-path such as GitHub Pages' `/layer/` works). The repository's
   (each drawn by running it), apps, combining layers, language basics. The first visit starts on a picture,
   *Lyrics*; **New project** gives a short factorial. **Open/Save** read and write `.layer` files (Save keeps hidden layers and comments: those above a layer move to the top of its code, and those at
   the top of the file are in the **About** card). Your work is also kept in the browser's localStorage between visits.
+- **Export as a web page** saves the program as one `.html` file (about 2 MB) that runs without the editor and
+  without a network: see below.
 - **Interactive apps.** When the main expression returns `app({init, update, view})`, the Output panel runs
   it live with a model/message inspector (see below); a plain component is shown as a static UI.
 
@@ -92,6 +94,22 @@ While the code is broken, the last version that ran keeps playing.
 Under it: play/pause, a time slider, full screen, and a button per layer. The keys **1-9** switch the same layers
 (also in full screen) and **space** pauses, once the picture is clicked. A layer with a condition on `t`, such as
 `glitch if t % 8 > 6.5`, has a dashed button while it waits. A frame slower than 500 ms pauses the picture.
+
+## Exported pages
+
+**Export as a web page** (toolbar) makes one `.html` file with the program and the interpreter in it. It opens
+from the disk in any recent browser; nothing is fetched.
+
+- A **picture** fills the window. The keys **1-9** switch the layers, hidden ones included, **space** pauses and
+  **f** (or a double click) goes full screen. The controls show when the pointer moves. If a layer can't be
+  switched, because the program would fail, the picture goes on as it was and says why. The screen is asked to
+  stay awake while it plays.
+- An **app** shows its view only. Its model is kept in the browser between visits, under the project's name, so
+  exporting a new version keeps it; **Start again** forgets it. A model that no longer fits the program is not used.
+- Anything else shows its logs and its result.
+
+Condition variables keep the values they have in the editor when you export. Files the program writes with the
+data layer are kept in the browser too; the ones written in the editor are not in the page.
 
 ## Interactive apps
 
@@ -123,6 +141,12 @@ frontend/src/
   scene.ts                    a picture's data, drawn on a canvas
   graph.ts                    program graph: nodes/cords from describeLayer, focus, layout, cord routing
   repatch.ts                  edits from the graph: re-patch a reference, add a pass-through, wrap in a layer
+  exportPage.ts               makes an exported page: interpreter, player and program in one file
+  uiXml.ts, padSpec.ts        views and xy_pads as data, shared by the editor and the player
+  player/                     the script of exported pages: plain DOM, no React
+    page.ts                   starts the interpreter, then shows a picture, an app or a result
+    picture.ts                plays a picture in a box
+    view.ts                   draws a view, keeping the elements that are there
   defaults.ts                 the project New project gives
   examples.ts                 bundles ../../examples/*.layer, their categories, the one a first visit opens
   storage.ts                  localStorage workspace
@@ -146,6 +170,7 @@ frontend/src/
     HelpDialog.tsx
   wasm/
     layerWasm.ts              loads public/layer.wasm; typed run/describe/split calls
+    interpreter.ts            starts the Go module and calls it (also used by the player)
     browserFileSystem.ts      data-layer file I/O backed by localStorage
 ```
 

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
+import { ACCENT, CYAN, H, parseSpec, stepped, toX, toY, valuesIn, W } from '../padSpec'
 
 // xy_pad({x, y, on_change: "tag", ...}): a point dragged over two ranges, like
 // the pads of synthesizers. Dragging sends {tag: {x, y}} as it moves (one
@@ -16,65 +17,7 @@ export interface PadDrag {
   group: string
 }
 
-interface Spec {
-  x: number
-  y: number
-  xRange: [number, number]
-  yRange: [number, number]
-  xStep: number
-  yStep: number
-  xLabel: string
-  yLabel: string
-  label?: string
-  tag?: string
-}
-
-const W = 260
-const H = 170
-/** The point reaches the ends of a range this far from the pad's edges. */
-const INSET = 10
-const ACCENT = '#ff5c00'
-const CYAN = '#00d8ff'
 const mono = '"JetBrains Mono", ui-monospace, Menlo, monospace'
-
-function parseRange(raw: string | undefined): [number, number] | null {
-  try {
-    const r: unknown = JSON.parse(raw ?? '')
-    return Array.isArray(r) && r.length === 2 && r.every(n => typeof n === 'number') && r[0] < r[1] ? [r[0], r[1]] : null
-  } catch {
-    return null
-  }
-}
-
-/** The pad's props as rendered by the interpreter (complete: it fills in the defaults). */
-function parseSpec(props: Record<string, string>): Spec | null {
-  const x = Number(props.x)
-  const y = Number(props.y)
-  const xRange = parseRange(props.x_range)
-  const yRange = parseRange(props.y_range)
-  const xStep = Number(props.x_step)
-  const yStep = Number(props.y_step)
-  if (!Number.isFinite(x) || !Number.isFinite(y) || !xRange || !yRange || !(xStep > 0) || !(yStep > 0)) return null
-  let tag: string | undefined
-  try {
-    const t: unknown = JSON.parse(props.on_change ?? '')
-    if (typeof t === 'string') tag = t
-  } catch {
-    // no handler: a static pad
-  }
-  return { x, y, xRange, yRange, xStep, yStep, xLabel: props.x_label ?? 'x', yLabel: props.y_label ?? 'y', label: props.label, tag }
-}
-
-/** v rounded to a multiple of step (from the range's start), without floating-point noise. */
-function snap(v: number, [lo, hi]: [number, number], step: number): number {
-  const decimals = Math.min(10, Math.max(0, -Math.floor(Math.log10(step)) + 1))
-  const n = lo + Math.round((v - lo) / step) * step
-  return Number(Math.min(hi, Math.max(lo, n)).toFixed(decimals))
-}
-
-const clamp01 = (t: number) => Math.min(1, Math.max(0, t))
-const toX = (v: number, [lo, hi]: [number, number]) => INSET + clamp01((v - lo) / (hi - lo)) * (W - 2 * INSET)
-const toY = (v: number, [lo, hi]: [number, number]) => H - INSET - clamp01((v - lo) / (hi - lo)) * (H - 2 * INSET)
 
 interface XYPadProps {
   props: Record<string, string>
@@ -95,15 +38,12 @@ const XYPad: React.FC<XYPadProps> = ({ props, onMessage, onDrag }) => {
       </Typography>
     )
   }
-  const { x, y, xRange, yRange, xStep, yStep, xLabel, yLabel, label, tag } = spec
+  const { x, y, xRange, yRange, xLabel, yLabel, label, tag } = spec
   const live = !!tag && !!onMessage && !!onDrag
   const message = ([a, b]: [number, number]) => (tag ? { [tag]: { x: a, y: b } } : undefined)
 
   const valuesAt = (e: React.PointerEvent): [number, number] => {
-    const box = padRef.current!.getBoundingClientRect()
-    const tx = clamp01((e.clientX - box.left - INSET) / (box.width - 2 * INSET))
-    const ty = clamp01((box.bottom - INSET - e.clientY) / (box.height - 2 * INSET))
-    return [snap(xRange[0] + tx * (xRange[1] - xRange[0]), xRange, xStep), snap(yRange[0] + ty * (yRange[1] - yRange[0]), yRange, yStep)]
+    return valuesIn(spec, padRef.current!.getBoundingClientRect(), e)
   }
   const move = (e: React.PointerEvent) => {
     const g = gesture.current
@@ -133,11 +73,9 @@ const XYPad: React.FC<XYPadProps> = ({ props, onMessage, onDrag }) => {
     onDrag?.({ phase: 'end', group: g.group })
   }
   const keyDown = (e: React.KeyboardEvent) => {
-    const dir = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[e.key]
-    if (!dir || !live) return
+    const values = stepped(spec, e)
+    if (!values || !live) return
     e.preventDefault()
-    const times = e.shiftKey ? 10 : 1
-    const values: [number, number] = [snap(x + dir[0] * times * xStep, xRange, xStep), snap(y + dir[1] * times * yStep, yRange, yStep)]
     if (values[0] !== x || values[1] !== y) onMessage?.(message(values), `xy_pad:${tag}:keys`)
   }
 
