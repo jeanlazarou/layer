@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"os"
 	"sort"
 	"strings"
@@ -689,7 +688,7 @@ func fieldList(record map[string]interface{}) string {
 func matchPattern(pattern ast.Node, value interface{}, env *Env) (*Env, bool) {
 	switch p := pattern.(type) {
 	case *ast.NumberPattern:
-		return env, numEqual(p.Value, value)
+		return env, equals(p.Value, value)
 
 	case *ast.StringPattern:
 		str, ok := value.(string)
@@ -1028,23 +1027,14 @@ func stringJoin(strs []string, sep string) string {
 func negateNumber(val interface{}) (interface{}, error) {
 	switch v := val.(type) {
 	case int64:
-		return -v, nil
+		return negate(v), nil
 	case float64:
 		return -v, nil
 	case int:
-		return -int64(v), nil
+		return negate(int64(v)), nil
 	default:
 		return nil, fmt.Errorf("cannot negate %s", typeName(val))
 	}
-}
-
-func numEqual(a, b interface{}) bool {
-	aFloat := toFloat64(a)
-	bFloat := toFloat64(b)
-	if aFloat == nil || bFloat == nil {
-		return false
-	}
-	return math.Abs(*aFloat-*bFloat) < 1e-9
 }
 
 func toFloat64(val interface{}) *float64 {

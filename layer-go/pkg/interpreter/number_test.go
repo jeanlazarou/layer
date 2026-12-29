@@ -3,6 +3,8 @@ package interpreter
 import (
 	"fmt"
 	"math"
+	"math/big"
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -45,6 +47,116 @@ func TestIntegerArithmeticOutOfRange(t *testing.T) {
 	}
 	if _, err := evalNumber(t, `to_int(1 / 0)`); err == nil || !strings.Contains(err.Error(), "cannot convert +Inf to an integer") {
 		t.Errorf("to_int(1 / 0): %v", err)
+	}
+}
+
+// Integers are computed exactly, not through floats: compared with big
+// integers, for which nothing is too large.
+func TestIntegersAreExact(t *testing.T) {
+	small := []int64{0, 1, 2, 3, 7, 10, 1 << 31, 1 << 32, 1 << 53, 1<<53 + 1, 1 << 62, math.MaxInt64}
+	var values []int64
+	for _, n := range small {
+		values = append(values, n, -n, n-1, -n-1)
+	}
+	random := rand.New(rand.NewSource(1))
+	for k := 0; k < 200; k++ {
+		values = append(values, int64(random.Uint64())>>random.Intn(64))
+	}
+	for _, a := range values {
+		for _, b := range values {
+			x, y := big.NewInt(a), big.NewInt(b)
+			want := map[string]*big.Int{
+				"+": new(big.Int).Add(x, y), "-": new(big.Int).Sub(x, y), "*": new(big.Int).Mul(x, y),
+			}
+			if b != 0 {
+				quotient, rest := new(big.Int).QuoRem(x, y, new(big.Int))
+				want["%"] = rest
+				if want["/"] = nil; rest.Sign() == 0 {
+					want["/"] = quotient
+				}
+			}
+			if b >= 0 && b <= 70 {
+				want["^"] = new(big.Int).Exp(x, y, nil)
+			}
+			for op, exact := range want {
+				got, _ := numberOp(op, a, b)
+				if exact != nil && exact.IsInt64() {
+					if got != interface{}(exact.Int64()) {
+						t.Errorf("%d %s %d: %T %v, want %v", a, op, b, got, got, exact)
+					}
+				} else if _, float := got.(float64); !float {
+					t.Errorf("%d %s %d: %T %v, want a float", a, op, b, got, got)
+				}
+			}
+			if compare(a, "<", b) != (a < b) || compare(a, ">=", b) != (a >= b) || equals(a, b) != (a == b) {
+				t.Errorf("%d and %d are not compared exactly", a, b)
+			}
+		}
+	}
+}
+
+func TestLargeIntegers(t *testing.T) {
+	for src, want := range map[string]string{
+		`9007199254740993 + 0`:                                         "9007199254740993",
+		`9007199254740993 == 9007199254740992`:                         "false",
+		`9007199254740993 > 9007199254740992`:                          "true",
+		`max(9007199254740992, 9007199254740993)`:                      "9007199254740993",
+		`sort([9007199254740993, 9007199254740992])`:                   "[9007199254740992, 9007199254740993]",
+		`match 9007199254740993 with | 9007199254740992 -> 1 | _ -> 2`: "2",
+		`3 ^ 39`:             "4052555153018976267",
+		`(-2) ^ 63`:          "-9223372036854775808",
+		`2 ^ 63`:             "9.223372036854776e+18",
+		`-((-2) ^ 63)`:       "9.223372036854776e+18",
+		`abs((-2) ^ 63)`:     "9.223372036854776e+18",
+		`((-2) ^ 63) / (-1)`: "9.223372036854776e+18",
+		`2 ^ (-1)`:           "0.5",
+		`(-1) ^ (-3)`:        "-1",
+		`-7 % 3`:             "-1",
+	} {
+		v, err := evalNumber(t, src)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if got := ShowNested(v); got != want {
+			t.Errorf("%s = %s, want %s", src, got, want)
+		}
+	}
+}
+
+// ==, patterns and assert_equal share one equality.
+func TestEquality(t *testing.T) {
+	for src, want := range map[string]string{
+		`[1, 2] == [1, 2]`:                 "true",
+		`[1, 2] == [1, 3]`:                 "false",
+		`[1, 2] != [1, 2, 3]`:              "true",
+		`[] == []`:                         "true",
+		`[1, [2, "a"]] == [1.0, [2, "a"]]`: "true",
+		`{a: 1, b: [2]} == {b: [2], a: 1}`: "true",
+		`{a: 1} == {a: 2}`:                 "false",
+		`{a: 1} == {b: 1}`:                 "false",
+		`{a: 1} == {a: 1, b: 2}`:           "false",
+		`[1] == {a: 1}`:                    "false",
+		`1 == [1]`:                         "false",
+		`"1" == 1`:                         "false",
+		`true == true`:                     "true",
+		`0.1 + 0.2 == 0.3`:                 "true",
+		`1 / 0 == 1 / 0`:                   "true",
+		`1 / 0 == -1 / 0`:                  "false",
+		`0 % 0 == 0 % 0`:                   "false",
+		`let f = λ(x) -> x in f == f`:      "true",
+		`(λ(x) -> x) == (λ(x) -> x)`:       "false",
+		`map == map`:                       "false",
+		`1 == map`:                         "false",
+		`match {a: 1 / 0} with | {a: x} -> x == 1 / 0`: "true",
+	} {
+		v, err := evalNumber(t, src)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if got := ShowNested(v); got != want {
+			t.Errorf("%s = %s, want %s", src, got, want)
+		}
+	}
+	if _, err := evalNumber(t, "@layers [core, debug]\nassert_equal({a: [1]}, {a: [1.0]})"); err != nil {
+		t.Errorf("assert_equal: %v", err)
 	}
 }
 

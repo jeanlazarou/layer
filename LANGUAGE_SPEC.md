@@ -1900,9 +1900,17 @@ fn map(f, list) =
 - `+`, `-`, `*`, `/`, `%`, `^`
 - Two integers give an integer when the result is one that fits in 64 bits, else a float: `6 / 3` is `2`, `7 / 2` is
   `3.5`, `1 / 0` is `+Inf`. `to_int` fails on a number that is out of range.
+- Integers are computed exactly, up to 64 bits: `9007199254740993 + 0` is `9007199254740993`, a number that a float
+  can't hold.
 
 ### Comparison
 - `==`, `!=`, `<`, `>`, `<=`, `>=`
+- Two lists are equal when they have the same items in the same order, two records when they have the same fields with
+  equal values: `[1, 2] == [1, 2]` and `{a: 1, b: 2} == {b: 2, a: 1}` are `true`. Values of different types are not
+  equal, except an integer and a float: `1 == 1.0` is `true`.
+- Two integers are compared exactly. With a float, a difference below 1e-9 doesn't count: `0.1 + 0.2 == 0.3` is `true`.
+- A function written in Layer is only equal to itself; a built-in one is equal to nothing.
+- Patterns and `assert_equal` compare in the same way.
 
 ### Logic
 - `and`, `or`, `not`

@@ -13,19 +13,19 @@ func SetupCoreLayer(lc *layers.LayerContext, interp *Interpreter) {
 
 	// Arithmetic operators (+ supports both numeric and string concatenation)
 	lc.Define("+", makePlusOp())
-	lc.Define("-", makeNumericOp("-", func(a, b float64) float64 { return a - b }))
-	lc.Define("*", makeNumericOp("*", func(a, b float64) float64 { return a * b }))
-	lc.Define("/", makeNumericOp("/", func(a, b float64) float64 { return a / b }))
-	lc.Define("%", makeNumericOp("%", func(a, b float64) float64 { return math.Mod(a, b) }))
-	lc.Define("^", makeNumericOp("^", func(a, b float64) float64 { return math.Pow(a, b) }))
+	lc.Define("-", operatorFunc("-"))
+	lc.Define("*", operatorFunc("*"))
+	lc.Define("/", operatorFunc("/"))
+	lc.Define("%", operatorFunc("%"))
+	lc.Define("^", operatorFunc("^"))
 
 	// Comparison operators
 	lc.Define("==", makeComparisonOp(func(a, b interface{}) bool { return equals(a, b) }))
 	lc.Define("!=", makeComparisonOp(func(a, b interface{}) bool { return !equals(a, b) }))
-	lc.Define("<", makeNumericComparisonOp("<", func(a, b float64) bool { return a < b }))
-	lc.Define(">", makeNumericComparisonOp(">", func(a, b float64) bool { return a > b }))
-	lc.Define("<=", makeNumericComparisonOp("<=", func(a, b float64) bool { return a <= b }))
-	lc.Define(">=", makeNumericComparisonOp(">=", func(a, b float64) bool { return a >= b }))
+	lc.Define("<", operatorFunc("<"))
+	lc.Define(">", operatorFunc(">"))
+	lc.Define("<=", operatorFunc("<="))
+	lc.Define(">=", operatorFunc(">="))
 
 	// Logical operators
 	lc.Define("and", makeLogicalOp("and", func(a, b bool) bool { return a && b }))
@@ -64,62 +64,6 @@ func SetupCoreLayer(lc *layers.LayerContext, interp *Interpreter) {
 	lc.Define("print", makePrintFunc(interp))
 }
 
-// numberOp applies an operator to two numbers, without looking up its
-// function: programs that draw spend much of their time here. It is not ok
-// for anything else (other operands, other operators), which the operator's
-// function then handles, errors included. Only core can define an operator,
-// so there is no layer to miss.
-func numberOp(operator string, left, right interface{}) (result interface{}, ok bool) {
-	var a, b float64
-	integers := true
-	switch v := left.(type) {
-	case int64:
-		a = float64(v)
-	case float64:
-		a, integers = v, false
-	default:
-		return nil, false
-	}
-	switch v := right.(type) {
-	case int64:
-		b = float64(v)
-	case float64:
-		b, integers = v, false
-	default:
-		return nil, false
-	}
-
-	var f float64
-	switch operator {
-	case "+":
-		f = a + b
-	case "-":
-		f = a - b
-	case "*":
-		f = a * b
-	case "/":
-		f = a / b
-	case "%":
-		f = math.Mod(a, b)
-	case "<":
-		return a < b, true
-	case ">":
-		return a > b, true
-	case "<=":
-		return a <= b, true
-	case ">=":
-		return a >= b, true
-	default:
-		return nil, false
-	}
-	if integers {
-		if n, whole := wholeNumber(f); whole {
-			return n, true
-		}
-	}
-	return f, true
-}
-
 // Helper functions to create operator functions
 
 func makePlusOp() func(...interface{}) (interface{}, error) {
@@ -135,50 +79,10 @@ func makePlusOp() func(...interface{}) (interface{}, error) {
 			}
 		}
 
-		// Fall back to numeric addition
-		a := toFloat64Safe(args[0])
-		b := toFloat64Safe(args[1])
-
-		if a == nil || b == nil {
-			return nil, fmt.Errorf("operator + needs two numbers or two strings, got %s and %s", typeName(args[0]), typeName(args[1]))
+		if result, ok := numberOp("+", integer(args[0]), integer(args[1])); ok {
+			return result, nil
 		}
-
-		result := *a + *b
-
-		// Integers give an integer when the result is one
-		if isInt(args[0]) && isInt(args[1]) {
-			if n, ok := wholeNumber(result); ok {
-				return n, nil
-			}
-		}
-
-		return result, nil
-	}
-}
-
-func makeNumericOp(name string, op func(float64, float64) float64) func(...interface{}) (interface{}, error) {
-	return func(args ...interface{}) (interface{}, error) {
-		if len(args) != 2 {
-			return nil, fmt.Errorf("expected 2 arguments, got %d", len(args))
-		}
-
-		a := toFloat64Safe(args[0])
-		b := toFloat64Safe(args[1])
-
-		if a == nil || b == nil {
-			return nil, fmt.Errorf("operator %s needs two numbers, got %s and %s", name, typeName(args[0]), typeName(args[1]))
-		}
-
-		result := op(*a, *b)
-
-		// Integers give an integer when the result is one
-		if isInt(args[0]) && isInt(args[1]) {
-			if n, ok := wholeNumber(result); ok {
-				return n, nil
-			}
-		}
-
-		return result, nil
+		return nil, fmt.Errorf("operator + needs two numbers or two strings, got %s and %s", typeName(args[0]), typeName(args[1]))
 	}
 }
 
@@ -188,23 +92,6 @@ func makeComparisonOp(op func(interface{}, interface{}) bool) func(...interface{
 			return nil, fmt.Errorf("expected 2 arguments, got %d", len(args))
 		}
 		return op(args[0], args[1]), nil
-	}
-}
-
-func makeNumericComparisonOp(name string, op func(float64, float64) bool) func(...interface{}) (interface{}, error) {
-	return func(args ...interface{}) (interface{}, error) {
-		if len(args) != 2 {
-			return nil, fmt.Errorf("expected 2 arguments, got %d", len(args))
-		}
-
-		a := toFloat64Safe(args[0])
-		b := toFloat64Safe(args[1])
-
-		if a == nil || b == nil {
-			return nil, fmt.Errorf("operator %s needs two numbers, got %s and %s", name, typeName(args[0]), typeName(args[1]))
-		}
-
-		return op(*a, *b), nil
 	}
 }
 
@@ -439,27 +326,6 @@ func wholeNumber(f float64) (int64, bool) {
 		return 0, false
 	}
 	return int64(f), true
-}
-
-func isInt(val interface{}) bool {
-	_, ok := val.(int64)
-	if ok {
-		return true
-	}
-	_, ok = val.(int)
-	return ok
-}
-
-func equals(a, b interface{}) bool {
-	// Try numeric comparison
-	aNum := toFloat64Safe(a)
-	bNum := toFloat64Safe(b)
-	if aNum != nil && bNum != nil {
-		return math.Abs(*aNum-*bNum) < 1e-9
-	}
-
-	// Direct comparison
-	return a == b
 }
 
 // String operations

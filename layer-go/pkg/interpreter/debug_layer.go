@@ -81,7 +81,7 @@ func SetupDebugLayer(lc *layers.LayerContext, interp *Interpreter) {
 			message = Show(args[2])
 		}
 
-		if !valuesEqual(expected, actual) {
+		if !equals(expected, actual) {
 			errorMsg := fmt.Sprintf("%s: expected %s, got %s", message, ShowNested(expected), ShowNested(actual))
 			interp.emit("[ERROR] " + errorMsg)
 			return nil, fmt.Errorf("%s", errorMsg)
@@ -178,46 +178,4 @@ func inspectValue(val interface{}) string {
 	default:
 		return fmt.Sprintf("type: %T, value: %v", v, v)
 	}
-}
-
-// valuesEqual compares two values for equality
-func valuesEqual(a, b interface{}) bool {
-	// Handle numeric comparisons
-	aNum := toFloat64Safe(a)
-	bNum := toFloat64Safe(b)
-	if aNum != nil && bNum != nil {
-		return *aNum == *bNum
-	}
-
-	// Handle string comparisons
-	aStr, aIsStr := a.(string)
-	bStr, bIsStr := b.(string)
-	if aIsStr && bIsStr {
-		return aStr == bStr
-	}
-
-	// Handle bool comparisons
-	aBool, aIsBool := a.(bool)
-	bBool, bIsBool := b.(bool)
-	if aIsBool && bIsBool {
-		return aBool == bBool
-	}
-
-	// Handle list comparisons
-	aList, aIsList := a.([]interface{})
-	bList, bIsList := b.([]interface{})
-	if aIsList && bIsList {
-		if len(aList) != len(bList) {
-			return false
-		}
-		for i := range aList {
-			if !valuesEqual(aList[i], bList[i]) {
-				return false
-			}
-		}
-		return true
-	}
-
-	// Direct comparison
-	return a == b
 }

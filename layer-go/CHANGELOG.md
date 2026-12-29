@@ -4,6 +4,17 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 29, 2026 - Equality of lists and records; exact integers
+
+- `==` compares lists and records by what they hold. It was an internal error ("comparing uncomparable type").
+- Arithmetic and comparisons on integers are exact. They went through floats, so large integers were wrong:
+  `9007199254740993 + 0` gave `9007199254740992`, and the two were equal. Also in `min`, `max`, `sort` and patterns.
+- Infinity equals itself: `1 / 0 == 1 / 0` is `true`.
+- One equality for `==`, patterns and `assert_equal`, which now also compares records and accepts the same tiny
+  difference between floats as `==`.
+
+---
+
 ## December 29, 2026 - How operators group; commas are required
 
 - `not` applies to a whole comparison: `not a == b` is `not (a == b)`. It was `(not a) == b`, an error for

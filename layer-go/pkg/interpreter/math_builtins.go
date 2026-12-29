@@ -30,14 +30,14 @@ func defineMath(lc *layers.LayerContext) {
 		}
 		if n, ok := args[0].(int64); ok {
 			if n < 0 {
-				return -n, nil
+				return negate(n), nil
 			}
 			return n, nil
 		}
 		return math.Abs(*toFloat64(args[0])), nil
 	})
-	lc.Define("min", pick("min", func(a, b float64) bool { return a <= b }))
-	lc.Define("max", pick("max", func(a, b float64) bool { return a >= b }))
+	lc.Define("min", pick("min", func(a, b interface{}) bool { return compare(a, "<=", b) }))
+	lc.Define("max", pick("max", func(a, b interface{}) bool { return compare(a, ">=", b) }))
 }
 
 // numbers checks that args are n numbers.
@@ -83,13 +83,12 @@ func wholeFunc(name string, f func(float64) float64) func(...interface{}) (inter
 
 // pick returns the first argument when keep holds, else the second, as given
 // (an integer stays an integer).
-func pick(name string, keep func(a, b float64) bool) func(...interface{}) (interface{}, error) {
+func pick(name string, keep func(a, b interface{}) bool) func(...interface{}) (interface{}, error) {
 	return func(args ...interface{}) (interface{}, error) {
-		n, err := numbers(name, 2, args)
-		if err != nil {
+		if _, err := numbers(name, 2, args); err != nil {
 			return nil, err
 		}
-		if keep(n[0], n[1]) {
+		if keep(args[0], args[1]) {
 			return args[0], nil
 		}
 		return args[1], nil
@@ -191,7 +190,7 @@ func sortList(args ...interface{}) (interface{}, error) {
 	out := append([]interface{}{}, list...)
 	sort.SliceStable(out, func(a, b int) bool {
 		if allNumbers {
-			return *toFloat64(out[a]) < *toFloat64(out[b])
+			return compare(out[a], "<", out[b])
 		}
 		return out[a].(string) < out[b].(string)
 	})
