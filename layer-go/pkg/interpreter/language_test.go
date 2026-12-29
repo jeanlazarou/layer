@@ -728,6 +728,20 @@ func TestRunawayRecursionOfALargeFunction(t *testing.T) {
 	}
 }
 
+func TestListedLayerMustExist(t *testing.T) {
+	mustFail(t, "@layers [core, sael]\n@layer sale { fn f() = 1 }\n1", "1:16: there is no layer 'sael'")
+	mustFail(t, "@layers [core, sael if false]\n1", "1:16: there is no layer 'sael'")
+	for _, source := range []string{
+		"@layers [core, debug, ui, data]\n1", // they come with the language
+		"@layers [core, sale if false]\n@layer sale { fn f() = 1 }\n1",
+		"@layers [core, sale]\n@layer sale { }\n1",
+	} {
+		if _, _, err := run(t, source); err != nil {
+			t.Errorf("%s: %v", source, err)
+		}
+	}
+}
+
 func TestFunctionDefinedTwice(t *testing.T) {
 	mustFail(t, "@layer core {\n fn f(a) = 1\n fn f(a) = 2\n}\nf(1)", "'core.f' is already defined at line 2")
 	mustFail(t, "@layer core { fn f(a) = 1 }\n@layer core { fn f(a) = 2 }\nf(1)", "'core.f' is already defined at line 1")

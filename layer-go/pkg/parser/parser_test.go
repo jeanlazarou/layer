@@ -224,6 +224,24 @@ func TestParseRecordLiteral(t *testing.T) {
 	}
 }
 
+func TestParameterGivenTwice(t *testing.T) {
+	for source, want := range map[string]string{
+		"λ(x, x) -> x":                        "1:6: the parameter 'x' is given twice",
+		"@layer core { fn f(a, b, a) = a } 1": "1:26: the parameter 'a' is given twice",
+	} {
+		tokens, _ := lexer.Tokenize(source)
+		if _, err := Parse(tokens); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %s", source, err, want)
+		}
+	}
+	for _, source := range []string{"λ(_, _) -> 0", "λ(x) -> λ(x) -> x", "f(?, ?)"} {
+		tokens, _ := lexer.Tokenize(source)
+		if _, err := Parse(tokens); err != nil {
+			t.Errorf("%s: %v", source, err)
+		}
+	}
+}
+
 func TestPatternErrors(t *testing.T) {
 	for source, want := range map[string]string{
 		"match 1 with | [a, a] -> a":                 "1:20: the name 'a' is used twice in the pattern",

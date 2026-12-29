@@ -4,6 +4,14 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 29, 2026 - Unknown layers in `@layers`; parameters given twice
+
+- A layer listed in `@layers` that the program does not declare is an error, unless it is `core`, `debug`, `ui` or
+  `data`. With `@layers [core, sael]`, the layer `sale` was hidden, silently. A condition (`sael if …`) changes nothing.
+- A parameter given twice, `fn f(a, a)` or `λ(x, x)`, is an error: the last value won. `_` can be repeated.
+
+---
+
 ## December 29, 2026 - Record fields in order; names used twice in a pattern
 
 - The fields of a record are evaluated in the order of the program. The order was random: logs changed from one run to

@@ -12,6 +12,7 @@ import (
 // just the paths a particular run happens to take — and report:
 //
 //   - names that no scope and no active layer defines
+//   - layers listed in @layers that the program does not have
 //   - layer-qualified references to unknown/inactive layers or missing names
 //   - purity violations (a pure layer referencing an effect)
 //
@@ -77,8 +78,15 @@ func (i *Interpreter) check(program *ast.Program, decls []*ast.LayerDeclaration)
 		c.knownLayers[decl.LayerName] = true
 	}
 	if program.LayersDirective != nil {
+		// A misspelled layer would silently hide the one it stands for. Its
+		// condition does not matter: the name is wrong whatever the run.
 		for _, entry := range program.LayersDirective.Layers {
-			c.knownLayers[entry.Name] = true
+			if !c.knownLayers[entry.Name] {
+				c.issues = append(c.issues, CheckIssue{
+					Line: entry.Line, Column: entry.Column,
+					Message: fmt.Sprintf("there is no layer '%s' (declare it with @layer %s { ... })", entry.Name, entry.Name),
+				})
+			}
 		}
 	}
 

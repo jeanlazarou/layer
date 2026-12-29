@@ -148,6 +148,8 @@ func TestBlendModeChainSingleLayer(t *testing.T) {
 		fn double(x) = x * 2
 	}
 
+	@layer extra { }
+
 	double(7)
 	`
 	result := mustExecute(t, source)

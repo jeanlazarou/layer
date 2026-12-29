@@ -28,6 +28,7 @@ The `@layers` directive has **four purposes**:
 1. **Enable/Disable**: Only layers listed in `@layers [...]` are active. A declared `@layer x { }` block that is
    not listed is *inactive* ("hidden"): its definitions are not loaded and `x.f()` is an error. `core` is always
    active and always at the bottom. A program without an `@layers` directive activates every declared layer.
+   A listed layer must be declared in the program, unless it is a built-in one: a misspelled name is an error.
 2. **Set Order**: The order in the list determines search priority
 3. **Conditional activation** (optional): Each layer can have an `if <expr>` guard
 4. **Set Blend Mode** (optional): Controls how functions defined in multiple layers are combined

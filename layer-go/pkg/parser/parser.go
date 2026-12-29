@@ -180,6 +180,8 @@ func (p *Parser) parseLayersDirective() (*ast.LayersDirective, error) {
 		layers = append(layers, ast.LayerEntry{
 			Name:      nameToken.Value.(string),
 			Condition: condition,
+			Line:      nameToken.Line,
+			Column:    nameToken.Column,
 		})
 
 		if err := p.separator(lexer.RBRACKET, "]"); err != nil {
@@ -361,25 +363,8 @@ func (p *Parser) parseFunctionDef() (*ast.FunctionDef, error) {
 		return nil, err
 	}
 
-	// Parse parameters
-	if _, err := p.expect(lexer.LPAREN); err != nil {
-		return nil, err
-	}
-
-	var params []string
-	for !p.match(lexer.RPAREN) {
-		param, err := p.expect(lexer.IDENTIFIER)
-		if err != nil {
-			return nil, err
-		}
-		params = append(params, param.Value.(string))
-
-		if err := p.separator(lexer.RPAREN, ")"); err != nil {
-			return nil, err
-		}
-	}
-
-	if _, err := p.expect(lexer.RPAREN); err != nil {
+	params, err := p.parseParameters()
+	if err != nil {
 		return nil, err
 	}
 
@@ -399,6 +384,37 @@ func (p *Parser) parseFunctionDef() (*ast.FunctionDef, error) {
 		Params: params,
 		Body:   body,
 	}, nil
+}
+
+// parseParameters parses the parameters of a function, with the parentheses:
+// (x, y). A name is given once, since the last value would hide the others;
+// `_` can be repeated.
+func (p *Parser) parseParameters() ([]string, error) {
+	if _, err := p.expect(lexer.LPAREN); err != nil {
+		return nil, err
+	}
+
+	var params []string
+	for !p.match(lexer.RPAREN) {
+		param, err := p.expect(lexer.IDENTIFIER)
+		if err != nil {
+			return nil, err
+		}
+		name := param.Value.(string)
+		if name != "_" && slices.Contains(params, name) {
+			return nil, fmt.Errorf("parser error at %d:%d: the parameter '%s' is given twice", param.Line, param.Column, name)
+		}
+		params = append(params, name)
+
+		if err := p.separator(lexer.RPAREN, ")"); err != nil {
+			return nil, err
+		}
+	}
+
+	if _, err := p.expect(lexer.RPAREN); err != nil {
+		return nil, err
+	}
+	return params, nil
 }
 
 // parseExpression parses an expression
@@ -752,24 +768,8 @@ func (p *Parser) parseLambda() (*ast.Lambda, error) {
 		return nil, err
 	}
 
-	if _, err := p.expect(lexer.LPAREN); err != nil {
-		return nil, err
-	}
-
-	var params []string
-	for !p.match(lexer.RPAREN) {
-		param, err := p.expect(lexer.IDENTIFIER)
-		if err != nil {
-			return nil, err
-		}
-		params = append(params, param.Value.(string))
-
-		if err := p.separator(lexer.RPAREN, ")"); err != nil {
-			return nil, err
-		}
-	}
-
-	if _, err := p.expect(lexer.RPAREN); err != nil {
+	params, err := p.parseParameters()
+	if err != nil {
 		return nil, err
 	}
 

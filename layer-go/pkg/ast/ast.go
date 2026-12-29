@@ -332,6 +332,8 @@ func (l *LayerDeclaration) String() string {
 type LayerEntry struct {
 	Name      string
 	Condition Node // nil means unconditional
+	Line      int
+	Column    int
 }
 
 // BlendEntry is one per-function entry of `blend: {name: mode, ...}`.
