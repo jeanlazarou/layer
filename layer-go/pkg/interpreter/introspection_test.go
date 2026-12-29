@@ -1,6 +1,7 @@
 package interpreter
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/jeanlazarou/layer/pkg/lexer"
@@ -139,6 +140,28 @@ func TestDiffUnknownLayerIsError(t *testing.T) {
 	@layers [core]
 	@diff core nosuchlayer
 	`)
+}
+
+// ── static checks ─────────────────────────────────────────────────────────────
+
+func TestIntrospectionIsChecked(t *testing.T) {
+	// The function is never called: the names are in the text.
+	const program = "@layers [core]\n@layer core { fn f() = %s }\n@layer hidden { fn g() = 1 }\n1"
+	for expr, want := range map[string]string{
+		"@which nope":         "check error at 2:24: @which: undefined name 'nope'",
+		"@which g":            "@which: undefined name 'g'",
+		"@which log":          "provided by the 'debug' layer",
+		"@inspect nope":       "check error at 2:24: @inspect: there is no layer 'nope'",
+		"@inspect hidden":     "@inspect: layer 'hidden' is not active",
+		"@diff core nope":     "@diff: there is no layer 'nope'",
+		"[@diff hidden core]": "check error at 2:25: @diff: layer 'hidden' is not active",
+	} {
+		mustFail(t, fmt.Sprintf(program, expr), want)
+	}
+	if _, _, err := run(t, fmt.Sprintf(program, "[@which f, @which map, @inspect core, @diff core core]")); err != nil {
+		t.Error(err)
+	}
+	mustFail(t, "@frob x", "1:1: unknown introspection op '@frob'")
 }
 
 // ── introspection as a first-class expression ─────────────────────────────────

@@ -14,6 +14,7 @@ import (
 //   - names that no scope and no active layer defines
 //   - layers listed in @layers that the program does not have
 //   - layer-qualified references to unknown/inactive layers or missing names
+//   - @which, @inspect and @diff about a name or a layer that is not there
 //   - purity violations (a pure layer referencing an effect)
 //
 // Names and layers are static in Layer, so these are exact, not heuristics.
@@ -161,8 +162,11 @@ func (c *checker) walk(node ast.Node, sc *scope) {
 	case nil:
 		return
 
-	case *ast.NumberLiteral, *ast.StringLiteral, *ast.BooleanLiteral, *ast.IntrospectionExpr:
+	case *ast.NumberLiteral, *ast.StringLiteral, *ast.BooleanLiteral:
 		return
+
+	case *ast.IntrospectionExpr:
+		c.introspection(n)
 
 	case *ast.InterpolatedString:
 		for _, part := range n.Parts {
@@ -273,6 +277,24 @@ func (c *checker) walk(node ast.Node, sc *scope) {
 	case *ast.Block:
 		for _, s := range n.Statements {
 			c.walk(s, sc)
+		}
+	}
+}
+
+// introspection checks that @which, @inspect and @diff have an answer: the
+// stack does not change while the program runs.
+func (c *checker) introspection(n *ast.IntrospectionExpr) {
+	for _, name := range n.Args {
+		switch {
+		case n.Op == "which":
+			if len(c.interp.layerContext.LayersDefining(name)) == 0 {
+				c.report(n, "@which: "+c.undefinedMessage(name))
+			}
+		case c.layerActive(name):
+		case c.knownLayers[name]:
+			c.report(n, fmt.Sprintf("@%s: layer '%s' is not active (add it to @layers)", n.Op, name))
+		default:
+			c.report(n, fmt.Sprintf("@%s: there is no layer '%s'", n.Op, name))
 		}
 	}
 }

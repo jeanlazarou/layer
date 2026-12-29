@@ -4,6 +4,15 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 29, 2026 - Introspection is checked before the program runs
+
+- `@which`, `@inspect` and `@diff` about a name or a layer that is not in the stack are check errors, also in code that
+  the run does not reach. They were runtime errors.
+- `@frob x` says that there is no such op, instead of "unexpected token: AT".
+- On the command line, only `true` and `false` are booleans: `-D size=T` was `true`, and it is now the text `T`.
+
+---
+
 ## December 29, 2026 - `chain` without arguments; `blend` as a name
 
 - With `chain`, a call without arguments was an internal error ("slice bounds out of range"). The bottom layer is called

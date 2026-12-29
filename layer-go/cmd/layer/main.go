@@ -62,8 +62,9 @@ func parseValue(s string) interface{} {
 	if f, err := strconv.ParseFloat(s, 64); err == nil {
 		return f
 	}
-	if b, err := strconv.ParseBool(s); err == nil {
-		return b
+	// Only these two: strconv.ParseBool also takes "t", "F", "TRUE"...
+	if s == "true" || s == "false" {
+		return s == "true"
 	}
 	return s
 }

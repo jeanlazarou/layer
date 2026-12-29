@@ -184,3 +184,14 @@ app({init: {n: 0}, update: update, view: page})`)
 		t.Errorf("--send on a non-app: code=%d stderr=%q", code, stderr)
 	}
 }
+
+func TestParseValue(t *testing.T) {
+	for text, want := range map[string]interface{}{
+		"12": int64(12), "1.5": 1.5, "true": true, "false": false,
+		"T": "T", "f": "f", "True": "True", "dev": "dev", "": "",
+	} {
+		if got := parseValue(text); got != want {
+			t.Errorf("%q: expected %v, got %v", text, want, got)
+		}
+	}
+}

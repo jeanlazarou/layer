@@ -1044,12 +1044,8 @@ func (p *Parser) parsePrimary() (ast.Node, error) {
 
 	// Introspection expressions: @which name | @inspect layer | @diff layerA layerB
 	if p.match(lexer.AT) {
-		next := p.peek(1)
-		if next.Type == lexer.IDENTIFIER {
-			op := next.Value.(string)
-			if op == "which" || op == "inspect" || op == "diff" {
-				return p.parseIntrospectionExpr()
-			}
+		if p.peek(1).Type == lexer.IDENTIFIER {
+			return p.parseIntrospectionExpr()
 		}
 	}
 
@@ -1090,7 +1086,7 @@ func (p *Parser) parseIntrospectionExpr() (*ast.IntrospectionExpr, error) {
 		}
 		args = []string{aToken.Value.(string), bToken.Value.(string)}
 	default:
-		return nil, p.error(fmt.Sprintf("unknown introspection op '%s': expected which, inspect, or diff", op))
+		return nil, fmt.Errorf("parser error at %d:%d: unknown introspection op '@%s': expected @which, @inspect, or @diff", atToken.Line, atToken.Column, op)
 	}
 
 	return &ast.IntrospectionExpr{

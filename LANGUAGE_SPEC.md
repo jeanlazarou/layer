@@ -1265,7 +1265,7 @@ Returns the name of the **topmost layer** that currently provides `name`. This i
 @which factorial   # → "debug"
 ```
 
-If the name is not defined in any layer, a runtime error is raised.
+If the name is not defined in any layer, it is a check error.
 
 ### `@inspect layer`
 
@@ -1281,7 +1281,7 @@ Returns a sorted list of all names defined in the named layer (both user-defined
 @inspect core   # → ["add", "and", "concat", "drop", ..., "sub", ...]
 ```
 
-If the layer does not exist, a runtime error is raised.
+If the layer is not in the stack, it is a check error.
 
 ### `@diff layerA layerB`
 
@@ -1300,7 +1300,7 @@ Returns a record describing what `layerB` contributes relative to `layerA`:
 # → {added: ["trace"], overridden: ["factorial"]}
 ```
 
-If either layer does not exist, a runtime error is raised. The direction is always A → B ("what does B change on top of A?").
+If either layer is not in the stack, it is a check error. The direction is always A → B ("what does B change on top of A?").
 
 ### Using introspection as expressions
 
@@ -1321,9 +1321,9 @@ length(changes.overridden)
 
 | Situation | Behaviour |
 |---|---|
-| `@which` on undefined name | Runtime error |
-| `@inspect` on unknown layer | Runtime error |
-| `@diff` with unknown layer | Runtime error |
+| `@which` on undefined name | Check error |
+| `@inspect` on unknown or inactive layer | Check error |
+| `@diff` with unknown or inactive layer | Check error |
 | Unknown op (e.g. `@frobnicate`) | Parse error |
 
 ## Layer Purity System
