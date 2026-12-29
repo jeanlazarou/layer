@@ -67,7 +67,7 @@ With an `@layers` directive, declared but unlisted layers are inactive; their de
 
 ## Purity
 
-`core` and custom layers are pure, `ui`/`debug`/`data` impure (a few `data` helpers such as `Some`/`None` are
+`core`, `ui` and custom layers are pure, `debug`/`data` impure (a few `data` helpers such as `Some`/`None` are
 pure exceptions), and `@layer<impure> name` opts a custom layer in. A pure layer may not reference a name
 defined only in impure layers, nor `impure.name` explicitly. This is checked statically before execution and
 again at runtime. An impure layer *wrapping* a pure function is allowed: pure code cannot request effects,

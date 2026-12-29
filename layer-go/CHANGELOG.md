@@ -4,6 +4,23 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 29, 2026 - The `ui` layer is pure
+
+- `ui` is always pure, like `core`. A page is only a value: the runtime draws it and turns clicks into messages. It was
+  impure since the time when `onclick` held code that could do anything. Pure layers can now use the functions that a
+  program adds to `ui`, for instance an `undo` layer that wraps `ui.page`.
+- An effect written in `ui`, `log` or `data.get`, is a check error, and so is `@layer<impure> ui`. To log, wrap the
+  function in `debug`; to show data, put it in the model. `@layer<ui>` was removed.
+- The error about an effect in `core` advised to mark the layer `<impure>`, which is refused: it says to move the effect.
+
+---
+
+## December 29, 2026 - A `match` needs a case
+
+- `match x with`, without any case, is a parser error. It was accepted, and failed for any value when it ran.
+
+---
+
 ## December 29, 2026 - `fallback` stops on a runaway recursion
 
 - With `blend: fallback`, a runaway recursion between two layers practically never ended: every waiting call skipped the

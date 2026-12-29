@@ -226,9 +226,22 @@ func (i *Interpreter) purityViolationQualified(caller, targetLayer, name string)
 		return ""
 	}
 	return fmt.Sprintf(
-		"purity violation: pure layer '%s' cannot call '%s.%s' from impure layer '%s' (mark the layer with @layer<impure> if it needs effects)",
-		caller, targetLayer, name, targetLayer)
+		"purity violation: pure layer '%s' cannot call '%s.%s' from impure layer '%s' (%s)",
+		caller, targetLayer, name, targetLayer, purityAdvice(caller))
 }
+
+// purityAdvice says what to do about a violation in a pure layer.
+func purityAdvice(caller string) string {
+	switch caller {
+	case "core":
+		return "core is always pure: move the effect to another layer, for instance debug, which wraps the function"
+	case "ui":
+		return uiPurityAdvice
+	}
+	return "mark the layer with @layer<impure> if it needs effects"
+}
+
+const uiPurityAdvice = "ui is always pure, it only describes the page: to log, wrap its functions in debug; to show data, put it in the model"
 
 // purityViolationUnqualified is the unqualified counterpart of
 // purityViolationQualified.
@@ -241,8 +254,8 @@ func (i *Interpreter) purityViolationUnqualified(caller, name string) string {
 		return ""
 	}
 	return fmt.Sprintf(
-		"purity violation: pure layer '%s' cannot call '%s', which is only defined in impure layer '%s' (mark the layer with @layer<impure> if it needs effects)",
-		caller, name, defining.Layers[0])
+		"purity violation: pure layer '%s' cannot call '%s', which is only defined in impure layer '%s' (%s)",
+		caller, name, defining.Layers[0], purityAdvice(caller))
 }
 
 // NewInterpreter creates a new interpreter
@@ -266,20 +279,16 @@ func NewInterpreter() *Interpreter {
 func (i *Interpreter) EnableLayer(layerName string) error {
 	i.layerContext.AddLayer(layerName)
 
-	// Set up built-in layer implementations. The ui, data, and debug layers
+	// Set up built-in layer implementations. The data and debug layers
 	// are always impure (code written in them may perform effects). Some of
-	// their built-ins are pure exceptions because they only build values:
-	// the ui component constructors (rendering is the runtime's job) and
-	// data's Option/JSON helpers.
+	// data's built-ins, its Option/JSON helpers, are pure exceptions because
+	// they only build values. So does all of ui, which is always pure:
+	// rendering is the runtime's job.
 	switch layerName {
 	case "debug":
 		i.layerContext.SetLayerImpure("debug")
 		SetupDebugLayer(i.layerContext, i)
 	case "ui":
-		i.layerContext.SetLayerImpure("ui")
-		for _, name := range uiPureFunctions {
-			i.layerContext.MarkPureException("ui", name)
-		}
 		SetupUILayer(i.layerContext)
 	case "data":
 		i.layerContext.SetLayerImpure("data")
@@ -895,7 +904,7 @@ func (i *Interpreter) lookupWithBlend(node ast.Node, name string) (interface{}, 
 }
 
 // applyPurityAnnotation records a layer's declared purity. Built-in layers
-// have fixed purity: core is always pure; ui, data, and debug are always
+// have fixed purity: core and ui are always pure; data and debug are always
 // impure. Custom layers default to pure and may opt into effects with
 // @layer<impure>.
 func (i *Interpreter) applyPurityAnnotation(layerDecl *ast.LayerDeclaration) error {
@@ -911,7 +920,11 @@ func (i *Interpreter) applyPurityAnnotation(layerDecl *ast.LayerDeclaration) err
 		if impure {
 			return i.error(layerDecl, "the core layer is always pure and cannot be marked impure")
 		}
-	case "ui", "data", "debug":
+	case "ui":
+		if impure {
+			return i.error(layerDecl, "the ui layer cannot be marked impure: "+uiPurityAdvice)
+		}
+	case "data", "debug":
 		if !impure {
 			return i.error(layerDecl, fmt.Sprintf("the built-in '%s' layer is always impure and cannot be marked pure", name))
 		}

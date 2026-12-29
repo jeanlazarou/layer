@@ -399,3 +399,24 @@ func TestParseCommas(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchNeedsACase(t *testing.T) {
+	for src, want := range map[string]string{
+		"match x with": "1:13: expected '|' and a first case after 'with', got EOF",
+		"@layers [core] @layer core { fn f(x) = match x with } 1": "1:53: expected '|' and a first case after 'with', got RBRACE",
+		"(match x with)":      "1:14: expected '|'",
+		"match x with 1 -> 2": "1:14: expected '|'",
+	} {
+		tokens, _ := lexer.Tokenize(src)
+		if _, err := Parse(tokens); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want error containing %q", src, err, want)
+		}
+	}
+}
+
+func TestUIAnnotationIsExplained(t *testing.T) {
+	tokens, _ := lexer.Tokenize("@layers [core, ui] @layer<ui> ui { fn p() = text(1) } p()")
+	if _, err := Parse(tokens); err == nil || !strings.Contains(err.Error(), "@layer<ui> was removed") {
+		t.Errorf("got %v", err)
+	}
+}

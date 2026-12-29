@@ -105,8 +105,8 @@ add(1, ?)                             # partial application`}</Code>
 
       <Section title="Purity">
         <Typography variant="body2">
-          <code>core</code> and custom layers are <strong>pure</strong>: they cannot call effects such as <code>log</code> or data I/O.
-          <code> ui</code>, <code>debug</code> and <code>data</code> are impure; click a custom layer's badge to mark it{' '}
+          <code>core</code>, <code>ui</code> and custom layers are <strong>pure</strong>: they cannot call effects such as <code>log</code> or data I/O.
+          <code> debug</code> and <code>data</code> are impure; click a custom layer's badge to mark it{' '}
           <code>@layer&lt;impure&gt;</code>. Higher impure layers may still wrap pure functions — that is how tracing works.
         </Typography>
       </Section>

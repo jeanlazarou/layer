@@ -287,7 +287,7 @@ func (p *Parser) parseLayerDeclaration() (*ast.LayerDeclaration, error) {
 		return nil, err
 	}
 
-	// Optional purity annotation: @layer<pure|impure|ui|data|debug> name
+	// Optional purity annotation: @layer<pure|impure|data|debug> name
 	var purity string
 	if p.match(lexer.LT) {
 		p.advance() // consume <
@@ -296,9 +296,12 @@ func (p *Parser) parseLayerDeclaration() (*ast.LayerDeclaration, error) {
 			return nil, err
 		}
 		purity = purityToken.Value.(string)
-		validPurity := map[string]bool{"pure": true, "impure": true, "ui": true, "data": true, "debug": true}
+		validPurity := map[string]bool{"pure": true, "impure": true, "data": true, "debug": true}
+		if purity == "ui" {
+			return nil, p.error("@layer<ui> was removed: a page is only a value, so the ui layer is pure — write @layer ui")
+		}
 		if !validPurity[purity] {
-			return nil, p.error(fmt.Sprintf("unknown purity annotation '%s': must be pure, impure, ui, data, or debug", purity))
+			return nil, p.error(fmt.Sprintf("unknown purity annotation '%s': must be pure, impure, data, or debug", purity))
 		}
 		if _, err := p.expect(lexer.GT); err != nil {
 			return nil, err
@@ -593,6 +596,9 @@ func (p *Parser) parseMatch() (*ast.Match, error) {
 		return nil, err
 	}
 
+	if !p.match(lexer.PIPE) {
+		return nil, p.error(fmt.Sprintf("expected '|' and a first case after 'with', got %s", p.current().Type))
+	}
 	var cases []*ast.MatchCase
 	for p.match(lexer.PIPE) {
 		p.advance() // consume |

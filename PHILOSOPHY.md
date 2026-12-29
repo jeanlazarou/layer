@@ -193,7 +193,7 @@ Layers stack from bottom to top, with purity decreasing as you go up:
 ├─────────────────┤
 │   Data Layer    │ ← File I/O, databases (impure)
 ├─────────────────┤
-│   UI Layer      │ ← User interface (impure)
+│   UI Layer      │ ← Descriptions of the page (pure)
 ├─────────────────┤
 │   Core Layer    │ ← Pure functional primitives (pure)
 └─────────────────┘

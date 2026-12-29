@@ -74,7 +74,7 @@ export const BLEND_MODES: { value: BlendMode; label: string; help: string }[] = 
   { value: 'fallback', label: 'Fallback', help: 'Try layers top-down; first result that is not None wins' },
 ]
 
-/** Built-in layers have fixed purity: core is pure, the others are impure. */
+/** Built-in layers have fixed purity: core and ui are pure, debug and data impure. */
 export const BUILTIN_LAYERS = ['core', 'ui', 'debug', 'data'] as const
 
 export function isBuiltinLayer(name: string): boolean {
@@ -82,7 +82,7 @@ export function isBuiltinLayer(name: string): boolean {
 }
 
 export function isLayerPure(layer: Pick<Layer, 'name' | 'impure'>): boolean {
-  if (layer.name === 'core') return true
+  if (layer.name === 'core' || layer.name === 'ui') return true
   if (isBuiltinLayer(layer.name)) return false
   return !layer.impure
 }

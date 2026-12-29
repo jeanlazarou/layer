@@ -229,3 +229,48 @@ func TestPureLayerCanCallPureLayer(t *testing.T) {
 		t.Errorf("expected 5, got %v", result)
 	}
 }
+
+// ── The ui layer is pure ──────────────────────────────────────────────────────
+
+func TestPureLayersCanUseTheUILayer(t *testing.T) {
+	// undo wraps the page and the update of an app: no effect, no mark.
+	source := `
+	@layers [core, ui, undo]
+	@layer core { fn title() = name() }
+	@layer ui {
+		fn name() = "a"
+		fn page(n) = text("{title()} {n}")
+	}
+	@layer undo { fn page(m) = column([ui.page(m.now), button({label: "Undo", on_click: "undo"})]) }
+	render(page({now: 1, past: []}))
+	`
+	got, _, err := run(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.(string), `<text content="a 1" />`) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestUILayerIsAlwaysPure(t *testing.T) {
+	for source, want := range map[string]string{
+		`@layers [core, ui, debug] @layer ui { fn page(n) = let _ = log(n) in text(n) } 1`:         "pure layer 'ui' cannot call 'log', which is only defined in impure layer 'debug' (ui is always pure",
+		`@layers [core, ui, data] @layer ui { fn page() = text(data.get("a")) } 1`:                 "pure layer 'ui' cannot call 'data.get' from impure layer 'data' (ui is always pure",
+		`@layers [core, ui, debug] @layer<impure> ui { fn page(n) = let _ = log(n) in text(n) } 1`: "the ui layer cannot be marked impure: ui is always pure",
+		`@layers [core, debug] @layer core { fn f(n) = log(n) } 1`:                                 "(core is always pure: move the effect",
+		`@layers [core, debug, a] @layer a { fn f(n) = log(n) } 1`:                                 "(mark the layer with @layer<impure>",
+	} {
+		if err := executeExpectError(t, source); !strings.Contains(err.Error(), want) {
+			t.Errorf("%s:\n got %v\nwant %s", source, err, want)
+		}
+	}
+	for _, source := range []string{
+		`@layers [core, ui] @layer<pure> ui { fn page(n) = text(n) } 1`,
+		`@layers [core, ui, debug] @layer ui { fn page(n) = text(n) } @layer debug { fn page(n) = let _ = log(n) in ui.page(n) } page(1)`,
+	} {
+		if _, _, err := run(t, source); err != nil {
+			t.Errorf("%s: %v", source, err)
+		}
+	}
+}

@@ -411,6 +411,14 @@ test('an xy_pad sends both numbers in one message, one history entry per drag', 
   await expect(pad).toHaveAttribute('aria-valuetext', 'width 4, height 3')
 })
 
+test('ui is shown as a pure layer, debug as an impure one', async ({ page }) => {
+  await openEditor(page)
+  await openExample(page, /counter/i)
+  await expect(layerCard(page, 'ui')).toContainText('pure')
+  await expect(layerCard(page, 'ui')).not.toContainText('impure')
+  await expect(layerCard(page, 'debug')).toContainText('impure')
+})
+
 test('the fallback example loads its blend mode and impure layer, and runs', async ({ page }) => {
   await openEditor(page)
   await openExample(page, /Blend mode: fallback/)

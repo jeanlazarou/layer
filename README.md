@@ -91,7 +91,7 @@ Layer borrows from context-oriented programming, aspects, CLOS method combinatio
    # → [Some("cached hello"), Some("computed:other")]
    ```
 
-2. **Purity is a property of where code lives.** `core` and custom layers are pure; `ui`, `debug` and `data`
+2. **Purity is a property of where code lives.** `core`, `ui` and custom layers are pure; `debug` and `data`
    are impure, and custom layers opt in with `@layer<impure>`. A pure layer cannot reference an effect, and
    this is checked *before* the program runs, including branches that would never execute:
 

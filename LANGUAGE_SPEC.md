@@ -351,6 +351,7 @@ Same visual weight, distinct roles, never appear in the same syntactic position.
 ### Pattern Matching
 
 Pattern matching is the primary control flow mechanism. Cases are tried in order; the first matching case runs.
+A `match` has at least one case.
 
 #### Basic patterns
 
@@ -1342,7 +1343,7 @@ Layer provides a **purity enforcement system** that ensures pure layers cannot c
   The same rules are applied again when a name is resolved, as a safety net.
 - Custom layers are **pure by default**; opt into effects with
   `@layer<impure> name { ... }`.
-- `core` is always pure; `ui`, `data`, and `debug` are always impure.
+- `core` and `ui` are always pure; `data` and `debug` are always impure.
   Annotating them otherwise is an error.
 - **Pure exceptions**: the data layer's value helpers — `Some`, `None`,
   `is_some`, `is_none`, `unwrap`, `map_option`, `flatmap_option`,
@@ -1366,7 +1367,7 @@ Layer provides a **purity enforcement system** that ensures pure layers cannot c
 The purity system enforces the principle: **"Effects should be explicit and isolated."**
 
 - **Pure layers** contain only pure functional code (no I/O, no mutations, no side effects)
-- **Impure layers** can perform effects (file I/O, logging, UI rendering, database access)
+- **Impure layers** can perform effects (file I/O, logging, database access)
 - **The compiler prevents** pure layers from calling impure functions
 
 This gives you **compile-time guarantees** that your core business logic is pure.
@@ -1379,15 +1380,14 @@ Layers are marked with **purity annotations**:
 @layer name { ... }               # Pure by default
 @layer<pure> name { ... }         # Explicitly pure
 @layer<impure> name { ... }       # Explicitly impure
-@layer<ui> name { ... }           # Built-in impure (UI effects)
 @layer<data> name { ... }         # Built-in impure (I/O effects)
 @layer<debug> name { ... }        # Built-in impure (logging effects)
 ```
 
 **Default behavior**:
 - Custom layers are **pure by default** (safest option)
-- Built-in layers (`ui`, `data`, `debug`) are **always impure**
-- Core layer is **always pure**
+- The built-in layers `data` and `debug` are **always impure**
+- `core` and `ui` are **always pure**: a page is only a value, drawn by the runtime
 
 ### Purity Rules
 
@@ -1445,12 +1445,12 @@ Built-in layers (`core`, `ui`, `data`, `debug`) have **predefined purity** and t
 
 ```layer
 # These are ALWAYS impure (cannot be changed)
-@layer<ui> ui { ... }       # UI effects (view, text, button, input, container)
 @layer<data> data { ... }   # I/O effects (read_file, write_file, read_json, etc.)
 @layer<debug> debug { ... } # Logging effects (log, trace, benchmark, etc.)
 
-# Core is ALWAYS pure (cannot be changed)
+# These are ALWAYS pure (cannot be changed)
 @layer core { ... }  # Pure functional primitives (map, filter, +, -, etc.)
+@layer ui { ... }    # Descriptions of a page (view, text, button, input, container)
 ```
 
 **Important**: You don't write `@layer<data> data { fn read_file(...) = ... }` yourself - these functions are **built into the language**. When you call `data.read_file()`, you're calling the runtime's implementation, which is implicitly part of the `data` layer.
@@ -1511,7 +1511,7 @@ The built-in layers are **always available** once enabled in `@layers [...]`. Yo
     result
 }
 
-# ✅ UI constructors only build values, so any layer may call them
+# ✅ UI is always pure: a page is only a value
 @layer ui {
   fn page(model) = view({
     title: "Factorial Calculator",
@@ -1808,14 +1808,14 @@ fn validate : <pure> (String) -> Bool
 ```layer
 @layer name { ... }              # Pure (default)
 @layer<impure> name { ... }      # Explicitly impure
-@layer<ui|data|debug> name { ... }  # Built-in impure layers
+@layer<data|debug> name { ... }  # Built-in impure layers
 ```
 
 **Rules**:
 - Pure can only name functions that a pure layer defines (or that it receives as arguments)
 - Impure can call anything
-- Built-in layers (ui, data, debug) are always impure
-- Core is always pure
+- The built-in layers `data` and `debug` are always impure
+- `core` and `ui` are always pure
 
 ## Type System
 
@@ -1890,9 +1890,9 @@ The UI layer builds declarative user interfaces. Components are plain values des
 ### Purity: building UI is pure
 
 The component constructors (`view`, `text`, `button`, `input`, `xy_pad`, `container`, `row`, `column`, `render`, `app`)
-only build values, so they are **pure** — pure layers (`core`, custom layers) may call them. Rendering and
-handling events are effects, and they belong to the runtime, outside Layer. The `ui` layer itself is still
-impure: code written *in* it may call effects such as `log`.
+only build values. Rendering and handling events are effects, and they belong to the runtime, outside Layer. So the
+`ui` layer is **always pure**, like `core`: pure layers may call its functions, also those that a program adds to it,
+and code written *in* it cannot call effects such as `log`. The same model always gives the same page.
 
 ```layer
 @layers [core, ui, panels]
@@ -1903,6 +1903,18 @@ impure: code written *in* it may call effects such as `log`.
 
 card("Hello", "built in a pure layer")
 ```
+
+An effect about the page goes in another layer. To log, wrap the function in `debug`:
+
+```layer
+@layer debug {
+  fn page(model) =
+    let _ = log("page of {model}") in
+      ui.page(model)
+}
+```
+
+To show stored data, read it into the model, as the layer `persist` does in [Layers and apps](#layers-and-apps).
 
 ### Components
 

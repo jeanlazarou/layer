@@ -91,9 +91,9 @@ Key interpreter files (`layer-go/pkg/interpreter/`):
   data (`CheckData`/`EncodeData`/`DecodeData` in `data.go`; floats keep a `.0` so ints/floats round-trip).
   `runner.Run` drives apps statelessly: `Options.Model` (JSON) + `Messages` (JSON) / `Send` (Layer expressions)
   → `Result.Model`/`ModelText`/`Display` (view XML; a list of components becomes a column). Handlers render as
-  JSON attributes (`on_click`, `on_input`). The ui constructors are pure exceptions, so pure layers can build
-  UI. `xy_pad`'s `on_change` tag sends `{tag: {x, y}}`. `onclick`/`target` props are errors that explain the replacement.
-- **Purity**: `core` and custom layers are pure; `ui`/`debug`/`data` impure; `@layer<impure> name` opts in.
+  JSON attributes (`on_click`, `on_input`). The ui layer is always pure: a page is a value, the runtime has the
+  effects. `xy_pad`'s `on_change` tag sends `{tag: {x, y}}`. `onclick`/`target` props are errors that explain the replacement.
+- **Purity**: `core`, `ui` and custom layers are pure; `debug`/`data` impure; `@layer<impure> name` opts in.
   Enforced statically (check.go) and at runtime.
 - **Blend modes**: `@layers [...] blend: chain` (all names) or `blend: {fetch: fallback, _: chain}` (per
   function; `_` = default). `LayerContext.BlendModeFor(name)` resolves the mode. Combining modes

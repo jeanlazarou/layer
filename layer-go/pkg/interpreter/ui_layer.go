@@ -114,12 +114,6 @@ func (a *App) String() string {
 	return "<app>"
 }
 
-// uiPureFunctions are the ui layer's constructors. They only build values,
-// so pure layers may call them; the effects (rendering, events) belong to
-// the runtime.
-var uiPureFunctions = []string{"view", "text", "button", "input", "xy_pad", "container", "row", "column", "render", "app",
-	"scene", "circle", "rect", "line", "label"}
-
 const xyPadUsage = `xy_pad({x: model.a, y: model.b, on_change: "tag"}) — dragging sends {tag: {x: …, y: …}}`
 
 var xyPadProps = []string{"x", "y", "on_change", "label", "x_label", "y_label", "x_range", "y_range", "step", "x_step", "y_step"}
