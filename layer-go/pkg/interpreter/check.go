@@ -172,14 +172,14 @@ func (c *checker) walk(node ast.Node, sc *scope) {
 		}
 
 	case *ast.RecordLiteral:
-		for _, v := range inSourceOrder(n.Fields) {
-			c.walk(v, sc)
+		for _, field := range n.Fields {
+			c.walk(field.Value, sc)
 		}
 
 	case *ast.RecordUpdate:
 		c.walk(n.Record, sc)
-		for _, v := range inSourceOrder(n.Fields) {
-			c.walk(v, sc)
+		for _, field := range n.Fields {
+			c.walk(field.Value, sc)
 		}
 
 	case *ast.Identifier:
@@ -302,23 +302,6 @@ var builtinProviders = map[string]string{
 	"delete_key": "data", "keys": "data", "clear": "data",
 }
 
-// inSourceOrder returns a record's field values in the order they appear in
-// the source (fields are kept in a map), so walks are deterministic.
-func inSourceOrder(fields map[string]ast.Node) []ast.Node {
-	values := make([]ast.Node, 0, len(fields))
-	for _, v := range fields {
-		values = append(values, v)
-	}
-	sort.Slice(values, func(a, b int) bool {
-		pa, pb := values[a].Pos(), values[b].Pos()
-		if pa.Line != pb.Line {
-			return pa.Line < pb.Line
-		}
-		return pa.Column < pb.Column
-	})
-	return values
-}
-
 // patternBindings returns the names a pattern binds.
 func patternBindings(p ast.Node) []string {
 	switch pat := p.(type) {
@@ -338,8 +321,8 @@ func patternBindings(p ast.Node) []string {
 		return names
 	case *ast.RecordPattern:
 		var names []string
-		for _, sub := range pat.Fields {
-			names = append(names, patternBindings(sub)...)
+		for _, field := range pat.Fields {
+			names = append(names, patternBindings(field.Value)...)
 		}
 		return names
 	}

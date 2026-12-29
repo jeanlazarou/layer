@@ -219,16 +219,32 @@ func TestParseRecordLiteral(t *testing.T) {
 		t.Fatalf("Expected RecordLiteral, got %T", program.MainExpression)
 	}
 
-	if len(record.Fields) != 2 {
-		t.Errorf("Expected 2 fields, got %d", len(record.Fields))
+	if len(record.Fields) != 2 || record.Fields[0].Name != "name" || record.Fields[1].Name != "version" {
+		t.Errorf("Expected the fields name and version, got %v", record.Fields)
 	}
+}
 
-	if _, ok := record.Fields["name"]; !ok {
-		t.Error("Expected field 'name'")
+func TestPatternErrors(t *testing.T) {
+	for source, want := range map[string]string{
+		"match 1 with | [a, a] -> a":                 "1:20: the name 'a' is used twice in the pattern",
+		"match 1 with | [a, ...a] -> a":              "1:23: the name 'a' is used twice in the pattern",
+		"match 1 with | {x: a, y: [1, {z: a}]} -> a": "1:34: the name 'a' is used twice in the pattern",
+		"match 1 with | {x: 1, x: 2} -> 0":           "1:23: field 'x' is given twice",
+	} {
+		tokens, _ := lexer.Tokenize(source)
+		if _, err := Parse(tokens); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %s", source, err, want)
+		}
 	}
-
-	if _, ok := record.Fields["version"]; !ok {
-		t.Error("Expected field 'version'")
+	for _, source := range []string{
+		"match 1 with | [_, _, ..._] -> 0",
+		"match 1 with | [a] -> a | {x: a} -> a",
+		"match 1 with | [a] -> match a with | [a] -> a",
+	} {
+		tokens, _ := lexer.Tokenize(source)
+		if _, err := Parse(tokens); err != nil {
+			t.Errorf("%s: %v", source, err)
+		}
 	}
 }
 

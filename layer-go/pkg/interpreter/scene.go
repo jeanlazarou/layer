@@ -55,11 +55,16 @@ func shapeConstructor(kind string) func(...interface{}) (interface{}, error) {
 			return nil, fmt.Errorf("%s expects a record, got %s", kind, typeName(args[0]))
 		}
 		shape := maps.Clone(template)
+		unknown := "" // the first one, in alphabetical order
 		for f, v := range given {
-			if _, known := shape[f]; !known || f == "shape" {
-				return nil, fmt.Errorf("%s: unknown field '%s' (fields: %s)", kind, f, strings.Join(shapeFields(kind), ", "))
+			if _, known := shape[f]; known && f != "shape" {
+				shape[f] = v
+			} else if unknown == "" || f < unknown {
+				unknown = f
 			}
-			shape[f] = v
+		}
+		if unknown != "" {
+			return nil, fmt.Errorf("%s: unknown field '%s' (fields: %s)", kind, unknown, strings.Join(shapeFields(kind), ", "))
 		}
 		if err := checkShape(shape, kind); err != nil {
 			return nil, err
@@ -75,23 +80,31 @@ func shapeConstructor(kind string) func(...interface{}) (interface{}, error) {
 // the shape in the message.
 func checkShape(shape map[string]interface{}, where string) error {
 	kind, _ := shape["shape"].(string)
-	own, known := shapeKinds[kind]
+	fields, known := shapeAllFields[kind]
 	if !known {
 		return fmt.Errorf("%s is not a shape: build one with circle, rect, line or label", where)
 	}
-	for _, fields := range []map[string]interface{}{shapeDefaults, own} {
-		for f := range fields {
-			v, ok := shape[f]
-			if !ok {
-				return fmt.Errorf("%s has no '%s': build shapes with %s({…}), which fills in every field", where, f, kind)
-			}
-			if f != "text" && toFloat64(v) == nil {
-				return fmt.Errorf("%s: %s must be a number, got %s", where, f, typeName(v))
-			}
+	for _, f := range fields {
+		v, ok := shape[f]
+		if !ok {
+			return fmt.Errorf("%s has no '%s': build shapes with %s({…}), which fills in every field", where, f, kind)
+		}
+		if f != "text" && toFloat64(v) == nil {
+			return fmt.Errorf("%s: %s must be a number, got %s", where, f, typeName(v))
 		}
 	}
 	return nil
 }
+
+// shapeAllFields are the fields of each kind of shape, in a fixed order: a
+// shape with several mistakes always gives the same error.
+var shapeAllFields = func() map[string][]string {
+	all := map[string][]string{}
+	for kind := range shapeKinds {
+		all[kind] = shapeFields(kind)
+	}
+	return all
+}()
 
 // shapeNumbers are the number fields of each kind of shape.
 var shapeNumbers = func() map[string][]string {

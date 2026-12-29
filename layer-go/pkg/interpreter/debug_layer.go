@@ -2,6 +2,8 @@ package interpreter
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/jeanlazarou/layer/pkg/layers"
@@ -166,10 +168,7 @@ func inspectValue(val interface{}) string {
 				return "type: Option<None>"
 			}
 		}
-		keys := make([]string, 0, len(v))
-		for k := range v {
-			keys = append(keys, k)
-		}
+		keys := slices.Sorted(maps.Keys(v))
 		return fmt.Sprintf("type: map, size: %d, keys: %v", len(v), keys)
 	case *Closure:
 		return fmt.Sprintf("type: function, params: %v", v.Params)

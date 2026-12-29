@@ -181,7 +181,11 @@ func makeFilterFunc() func(...interface{}) (interface{}, error) {
 				return nil, err
 			}
 
-			if b, ok := val.(bool); ok && b {
+			keep, ok := val.(bool)
+			if !ok {
+				return nil, fmt.Errorf("the function given to filter must return a boolean, got %s", typeName(val))
+			}
+			if keep {
 				result = append(result, elem)
 			}
 		}

@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/jeanlazarou/layer/pkg/ast"
 	"github.com/jeanlazarou/layer/pkg/lexer"
@@ -583,6 +584,9 @@ func (p *Parser) parseMatch() (*ast.Match, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := checkPatternNames(pattern, make(map[string]bool)); err != nil {
+			return nil, err
+		}
 
 		// Optional guard: when <expr>
 		var guard ast.Node
@@ -684,6 +688,7 @@ func (p *Parser) parseListPattern() (*ast.ListPattern, error) {
 
 	var elements []ast.Node
 	var rest string
+	var restPos ast.Position
 
 	for !p.match(lexer.RBRACKET) {
 		if p.match(lexer.ELLIPSIS) {
@@ -693,6 +698,7 @@ func (p *Parser) parseListPattern() (*ast.ListPattern, error) {
 				return nil, err
 			}
 			rest = restToken.Value.(string)
+			restPos = ast.Position{Line: restToken.Line, Column: restToken.Column}
 			break
 		} else {
 			pattern, err := p.parsePattern()
@@ -715,6 +721,7 @@ func (p *Parser) parseListPattern() (*ast.ListPattern, error) {
 		Base:     ast.Base{Line: start.Line, Column: start.Column},
 		Elements: elements,
 		Rest:     rest,
+		RestPos:  restPos,
 	}, nil
 }
 
@@ -727,30 +734,8 @@ func (p *Parser) parseRecordPattern() (*ast.RecordPattern, error) {
 		return nil, err
 	}
 
-	fields := make(map[string]ast.Node)
-	for !p.match(lexer.RBRACE) {
-		keyToken, err := p.expect(lexer.IDENTIFIER)
-		if err != nil {
-			return nil, err
-		}
-
-		if _, err := p.expect(lexer.COLON); err != nil {
-			return nil, err
-		}
-
-		subPattern, err := p.parsePattern()
-		if err != nil {
-			return nil, err
-		}
-
-		fields[keyToken.Value.(string)] = subPattern
-
-		if err := p.separator(lexer.RBRACE, "}"); err != nil {
-			return nil, err
-		}
-	}
-
-	if _, err := p.expect(lexer.RBRACE); err != nil {
+	fields, err := p.parseRecordFields(p.parsePattern)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1166,7 +1151,7 @@ func (p *Parser) parseRecordLiteral() (ast.Node, error) {
 		p.advance() // |
 	}
 
-	fields, err := p.parseRecordFields()
+	fields, err := p.parseRecordFields(p.parseExpression)
 	if err != nil {
 		return nil, err
 	}
@@ -1187,17 +1172,17 @@ func (p *Parser) parseRecordLiteral() (ast.Node, error) {
 	}, nil
 }
 
-// parseRecordFields parses `name: expr, ...` up to and including the
-// closing brace.
-func (p *Parser) parseRecordFields() (map[string]ast.Node, error) {
-	fields := make(map[string]ast.Node)
+// parseRecordFields parses `name: value, ...` up to and including the
+// closing brace. parseValue reads a value: an expression, or a pattern.
+func (p *Parser) parseRecordFields(parseValue func() (ast.Node, error)) ([]ast.Field, error) {
+	var fields []ast.Field
 	for !p.match(lexer.RBRACE) {
 		keyToken, err := p.expect(lexer.IDENTIFIER)
 		if err != nil {
 			return nil, err
 		}
 		key := keyToken.Value.(string)
-		if _, dup := fields[key]; dup {
+		if slices.ContainsFunc(fields, func(f ast.Field) bool { return f.Name == key }) {
 			return nil, fmt.Errorf("parser error at %d:%d: field '%s' is given twice", keyToken.Line, keyToken.Column, key)
 		}
 
@@ -1205,11 +1190,11 @@ func (p *Parser) parseRecordFields() (map[string]ast.Node, error) {
 			return nil, err
 		}
 
-		value, err := p.parseExpression()
+		value, err := parseValue()
 		if err != nil {
 			return nil, err
 		}
-		fields[key] = value
+		fields = append(fields, ast.Field{Name: key, Value: value})
 
 		if err := p.separator(lexer.RBRACE, "}"); err != nil {
 			return nil, err
@@ -1219,6 +1204,38 @@ func (p *Parser) parseRecordFields() (map[string]ast.Node, error) {
 		return nil, err
 	}
 	return fields, nil
+}
+
+// checkPatternNames refuses a pattern that gives the same name to two parts
+// of the value: only one of them could have it. seen has the names so far.
+func checkPatternNames(pattern ast.Node, seen map[string]bool) error {
+	bind := func(name string, at ast.Position) error {
+		if name != "_" && seen[name] {
+			return fmt.Errorf("parser error at %d:%d: the name '%s' is used twice in the pattern", at.Line, at.Column, name)
+		}
+		seen[name] = true
+		return nil
+	}
+	switch pat := pattern.(type) {
+	case *ast.IdentifierPattern:
+		return bind(pat.Name, pat.Pos())
+	case *ast.ListPattern:
+		for _, element := range pat.Elements {
+			if err := checkPatternNames(element, seen); err != nil {
+				return err
+			}
+		}
+		if pat.Rest != "" {
+			return bind(pat.Rest, pat.RestPos)
+		}
+	case *ast.RecordPattern:
+		for _, field := range pat.Fields {
+			if err := checkPatternNames(field.Value, seen); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // getPrecedence returns operator precedence

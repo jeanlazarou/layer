@@ -4,6 +4,17 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 29, 2026 - Record fields in order; names used twice in a pattern
+
+- The fields of a record are evaluated in the order of the program. The order was random: logs changed from one run to
+  the next, and so did the error reported when several fields were wrong. Same for the keys that `inspect` prints and
+  the errors of a shape.
+- A name used twice in a pattern (`{a: x, b: x}`, `[x, x]`) is an error: which part it got was random for a record. So is
+  a field given twice in a record pattern. `_` can be repeated.
+- `filter` needs a function that returns a boolean. Any other result silently dropped the item.
+
+---
+
 ## December 29, 2026 - Functions defined twice; recursion of large functions
 
 - A function defined twice in the same layer is an error ("'core.f' is already defined at line 2"), also in two blocks of

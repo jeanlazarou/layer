@@ -756,3 +756,40 @@ func TestBuiltinLayerWithoutADirective(t *testing.T) {
 func TestLogTakesOneValue(t *testing.T) {
 	mustFail(t, "@layers [core, debug]\nlog(1, 2)", "log expects 1 argument (value), got 2")
 }
+
+// Fields are evaluated in source order: Go's maps would give a random one,
+// so many fields make a wrong order all but certain to show.
+func TestRecordFieldsAreEvaluatedInOrder(t *testing.T) {
+	const fields = `f: log("1"), b: log("2"), d: log("3"), a: log("4"), e: log("5"), c: log("6")`
+	for _, source := range []string{"{" + fields + "}", "let r = {a: 0, b: 0, c: 0, d: 0, e: 0, f: 0} in {r | " + fields + "}"} {
+		_, interp, err := run(t, "@layers [core, debug]\n"+source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(interp.Logs(), " "); got != "[INFO] 1 [INFO] 2 [INFO] 3 [INFO] 4 [INFO] 5 [INFO] 6" {
+			t.Errorf("%s: %s", source, got)
+		}
+	}
+	mustFail(t, `{f: 1 + "", b: 1 - "", d: 1 - "", a: 1 - "", e: 1 - "", c: 1 - ""}`, "operator + needs")
+}
+
+func TestInspectSortsKeys(t *testing.T) {
+	_, interp, err := run(t, "@layers [core, debug]\ninspect({f: 1, b: 1, d: 1, a: 1, e: 1, c: 1})")
+	if err != nil || !strings.Contains(interp.Logs()[0], "keys: [a b c d e f]") {
+		t.Errorf("%v, %q", err, interp.Logs())
+	}
+}
+
+func TestFilterNeedsABoolean(t *testing.T) {
+	mustFail(t, "filter(λ(x) -> x, [1, 2])", "the function given to filter must return a boolean, got integer")
+}
+
+// Whatever the order of Go's maps, a shape reports the same mistake.
+func TestShapeErrorsAreStable(t *testing.T) {
+	for i := 0; i < 20; i++ {
+		mustFail(t, `@layers [core, ui]
+circle({zz: 1, yy: 1, xx: 1})`, "unknown field 'xx'")
+		mustFail(t, `@layers [core, ui]
+circle({x: "a", y: "a", hue: "a"})`, "x must be a number")
+	}
+}

@@ -220,6 +220,7 @@ let m = {count: 1, step: 2} in
 {m | count: m.count + m.step}    # → {count: 3, step: 2} — a new record; m is unchanged
 ```
 
+- The fields of a record are evaluated in the order they are written.
 - `record.field` reads a field; a missing field is a runtime error that lists the fields the record has.
 - `x.name` means a **field** when `x` is a local value (a parameter, `let`, or pattern binding) and a
   **layer** otherwise (`core.factorial`). A local name shadows a layer of the same name.
@@ -440,6 +441,8 @@ fn classify(person) =
 ```
 
 If a field named in the pattern does not exist in the value, the case is skipped (falls through to the next case).
+
+A pattern gives a name to one part of the value only: `[x, x]` and `{a: x, b: x}` are errors. `_` can be repeated.
 
 ### Layer Declarations
 
@@ -1889,7 +1892,7 @@ fn map(f, list) =
 ## Standard Library (Core Layer)
 
 ### List Operations
-- `map`, `filter`, `reduce`, `fold`
+- `map`, `filter`, `reduce`, `fold` - the function given to `filter` must return a boolean
 - `head`, `tail`, `length`
 - `concat`, `zip`, `take`, `drop`
 - `range(n)`, `range(from, to)` - whole numbers, the end excluded

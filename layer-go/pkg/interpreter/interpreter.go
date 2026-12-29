@@ -361,12 +361,12 @@ func (i *Interpreter) Eval(node ast.Node, env *Env) (interface{}, error) {
 
 	case *ast.RecordLiteral:
 		record := make(map[string]interface{}, len(n.Fields))
-		for key, valueNode := range n.Fields {
-			val, err := i.Eval(valueNode, env)
+		for _, field := range n.Fields {
+			val, err := i.Eval(field.Value, env)
 			if err != nil {
 				return nil, err
 			}
-			record[key] = val
+			record[field.Name] = val
 		}
 		return record, nil
 
@@ -418,15 +418,15 @@ func (i *Interpreter) Eval(node ast.Node, env *Env) (interface{}, error) {
 			return nil, i.error(n.Record, fmt.Sprintf("only records can be updated with {… | field: value}, got %s", typeName(base)))
 		}
 		updated := maps.Clone(record)
-		for key, valueNode := range n.Fields {
-			if _, exists := record[key]; !exists {
-				return nil, i.error(valueNode, fmt.Sprintf("cannot update field '%s': the record has no such field (fields: %s)", key, fieldList(record)))
+		for _, field := range n.Fields {
+			if _, exists := record[field.Name]; !exists {
+				return nil, i.error(field.Value, fmt.Sprintf("cannot update field '%s': the record has no such field (fields: %s)", field.Name, fieldList(record)))
 			}
-			val, err := i.Eval(valueNode, env)
+			val, err := i.Eval(field.Value, env)
 			if err != nil {
 				return nil, err
 			}
-			updated[key] = val
+			updated[field.Name] = val
 		}
 		return updated, nil
 
@@ -709,12 +709,12 @@ func matchPattern(pattern ast.Node, value interface{}, env *Env) (*Env, bool) {
 		if !ok {
 			return nil, false
 		}
-		for fieldName, subPattern := range p.Fields {
-			fieldVal, exists := record[fieldName]
+		for _, field := range p.Fields {
+			fieldVal, exists := record[field.Name]
 			if !exists {
 				return nil, false // required field missing
 			}
-			if env, ok = matchPattern(subPattern, fieldVal, env); !ok {
+			if env, ok = matchPattern(field.Value, fieldVal, env); !ok {
 				return nil, false
 			}
 		}

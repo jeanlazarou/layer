@@ -62,7 +62,15 @@ func (l *ListLiteral) String() string {
 
 type RecordLiteral struct {
 	Base
-	Fields map[string]Node
+	Fields []Field
+}
+
+// Field is `Name: Value` in a record or in a record pattern. Fields are kept
+// in a list, in source order: that is the order they are evaluated in, and
+// Go's maps have a random one.
+type Field struct {
+	Name  string
+	Value Node
 }
 
 func (r *RecordLiteral) String() string {
@@ -74,7 +82,7 @@ func (r *RecordLiteral) String() string {
 type RecordUpdate struct {
 	Base
 	Record Node
-	Fields map[string]Node
+	Fields []Field
 }
 
 func (r *RecordUpdate) String() string {
@@ -246,7 +254,8 @@ func (i *IdentifierPattern) String() string {
 type ListPattern struct {
 	Base
 	Elements []Node
-	Rest     string // For ...rest patterns (empty string if none)
+	Rest     string   // For ...rest patterns (empty string if none)
+	RestPos  Position // Where Rest is
 }
 
 func (l *ListPattern) String() string {
@@ -257,7 +266,7 @@ func (l *ListPattern) String() string {
 // Each field value is itself a pattern.
 type RecordPattern struct {
 	Base
-	Fields map[string]Node // field name → sub-pattern
+	Fields []Field // each Value is a sub-pattern
 }
 
 func (r *RecordPattern) String() string {
