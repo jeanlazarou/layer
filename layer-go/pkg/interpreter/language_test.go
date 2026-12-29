@@ -321,6 +321,32 @@ func TestRunawayRecursionIsAnError(t *testing.T) {
 	}
 }
 
+// fallback skips a layer that fails, but not for this error: each waiting call
+// would go as deep again, and the program would never end.
+func TestFallbackStopsOnRunawayRecursion(t *testing.T) {
+	for _, body := range []string{"g(n + 1)", "map(g, [n + 1])", "(λ(x) -> g(x))(n + 1)", "g(g(n + 1))"} {
+		tokens, _ := lexer.Tokenize(`@layers [core, a, b, data] blend: {f: fallback}
+	@layer core {
+		fn f(n) = g(n)
+		fn g(n) = 0
+	}
+	@layer a { fn g(n) = f(n + 1) }
+	@layer b { fn f(n) = ` + body + ` }
+	f(1)`)
+		program, err := parser.Parse(tokens)
+		if err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		interp := NewInterpreter()
+		interp.MaxCallDepth = 60
+		interp.LogSink = func(line string) { t.Fatalf("%s: a layer was skipped: %s", body, line) }
+		_, err = interp.Execute(program)
+		if err == nil || !strings.Contains(err.Error(), "maximum call depth (60) exceeded") {
+			t.Errorf("%s: got %v", body, err)
+		}
+	}
+}
+
 // ── Output ────────────────────────────────────────────────────────────────────
 
 func TestLogsAreCollected(t *testing.T) {

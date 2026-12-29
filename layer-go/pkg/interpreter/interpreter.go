@@ -64,7 +64,7 @@ func (c *Closure) Call(args ...interface{}) (interface{}, error) {
 
 	interp := c.Interpreter
 	if interp.depth >= interp.MaxCallDepth {
-		return nil, fmt.Errorf("maximum call depth (%d) exceeded in %s — runaway recursion?", interp.MaxCallDepth, c.describe())
+		return nil, &tooDeepError{fmt.Sprintf("maximum call depth (%d) exceeded in %s — runaway recursion?", interp.MaxCallDepth, c.describe())}
 	}
 
 	env := c.Env
@@ -308,7 +308,8 @@ func (i *Interpreter) wrap(node ast.Node, err error) error {
 	if errors.As(err, &rerr) {
 		return err
 	}
-	return i.error(node, err.Error())
+	pos := node.Pos()
+	return &RuntimeError{Line: pos.Line, Column: pos.Column, Message: err.Error(), cause: err}
 }
 
 // Eval evaluates an AST node. env is nil at the top level.
@@ -853,12 +854,17 @@ func (i *Interpreter) lookupWithBlend(node ast.Node, name string) (interface{}, 
 		// Priority: non-None result > None result > error.
 		// A layer that errors is skipped, but the error is reported in the
 		// log so a bug in (say) a cache layer never silently looks like a
-		// cache miss.
+		// cache miss. A runaway recursion is not skipped, it stops the program.
 		combine = func(args ...interface{}) (interface{}, error) {
 			var lastNone interface{}
 			var lastErr error
 			for idx, val := range values {
 				res, err := callValue(val, args...)
+				if errors.Is(err, errTooDeep) {
+					// Each of the calls that wait would try its next layer
+					// and go as deep again: the program would never end.
+					return nil, err
+				}
 				if err != nil {
 					lastErr = err
 					i.emit(fmt.Sprintf("[WARN] fallback: %s.%s failed, trying the next layer: %v", layerNames[idx], name, err))

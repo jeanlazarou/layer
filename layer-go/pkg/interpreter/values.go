@@ -1,6 +1,7 @@
 package interpreter
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -24,7 +25,20 @@ type RuntimeError struct {
 	Column  int
 	Message string
 	Trace   []Frame
+	cause   error // the error before it got a position, if any
 }
+
+func (e *RuntimeError) Unwrap() error { return e.cause }
+
+// errTooDeep is behind the error of a runaway recursion. Unlike the other
+// errors, `fallback` does not go on after it.
+var errTooDeep = errors.New("maximum call depth exceeded")
+
+// tooDeepError is errTooDeep with its details.
+type tooDeepError struct{ message string }
+
+func (e *tooDeepError) Error() string { return e.message }
+func (e *tooDeepError) Unwrap() error { return errTooDeep }
 
 func (e *RuntimeError) addFrame(fn string) {
 	if n := len(e.Trace); n > 0 && e.Trace[n-1].Function == fn {

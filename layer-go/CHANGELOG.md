@@ -4,6 +4,14 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 29, 2026 - `fallback` stops on a runaway recursion
+
+- With `blend: fallback`, a runaway recursion between two layers practically never ended: every waiting call skipped the
+  "maximum call depth exceeded" error and tried its next layer, which went as deep again, with a warning each time. This
+  error now stops the program, as with the other modes. The other errors are still skipped, with a warning.
+
+---
+
 ## December 29, 2026 - Introspection is checked before the program runs
 
 - `@which`, `@inspect` and `@diff` about a name or a layer that is not in the stack are check errors, also in code that

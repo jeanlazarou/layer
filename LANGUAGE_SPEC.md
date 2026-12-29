@@ -1174,6 +1174,9 @@ fetch("mykey")  # → Some("from_cache") — core is never called
 `[WARN] fallback: <layer>.<name> failed, trying the next layer: <error>` line is logged, so a bug in a cache
 layer is visible instead of silently looking like a cache miss. If all layers return `None`, `None` is returned. If all layers error, the last error is returned. A layer that succeeds with `None` always takes precedence over a layer that errored.
 
+One error is not skipped: `maximum call depth exceeded` stops the program, with any blend mode. Each of the
+waiting calls would otherwise try its next layer, and go as deep again.
+
 Useful for **layered caching**, **feature flags**, or any **try-first pattern**.
 
 ### Per-function blend modes
