@@ -77,9 +77,7 @@ func (c *Closure) Call(args ...interface{}) (interface{}, error) {
 	// happened inside (a panic is recovered by evalOnFreshGoroutine).
 	depth, layers := interp.depth, len(interp.execLayers)
 	interp.depth++
-	if c.Layer != "" {
-		interp.pushExecLayer(c.Layer)
-	}
+	interp.pushExecLayer(c.Layer) // also "": a top-level λ stays top-level code, whoever calls it
 	var result interface{}
 	var err error
 	if interp.depth%stackHopEvery == 0 {

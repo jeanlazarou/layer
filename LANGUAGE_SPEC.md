@@ -1328,14 +1328,15 @@ length(changes.overridden)
 
 ## Layer Purity System
 
-**Status**: ✅ **Implemented** (runtime enforcement)
+**Status**: ✅ **Implemented** (checked before the program runs)
 
 Layer provides a **purity enforcement system** that ensures pure layers cannot call impure functions, preventing accidental side effects in business logic.
 
-**Implementation notes** (how the current runtime enforcement works):
+**Implementation notes** (how the enforcement works):
 
-- Enforcement happens **at runtime, when a name is resolved** from inside a
-  pure layer's function. (A future static checker can reuse the same rules.)
+- Enforcement happens **before the program runs**: the checker looks at every
+  name written in a pure layer, also in the code that this run would not reach.
+  The same rules are applied again when a name is resolved, as a safety net.
 - Custom layers are **pure by default**; opt into effects with
   `@layer<impure> name { ... }`.
 - `core` is always pure; `ui`, `data`, and `debug` are always impure.
@@ -1354,6 +1355,8 @@ Layer provides a **purity enforcement system** that ensures pure layers cannot c
   is rejected.
 - Top-level code (the main expression) runs outside any layer and is
   unrestricted.
+- **Functions given to a pure layer** may have effects: what counts is where the
+  effect is written (see [Higher-Order Functions](#higher-order-functions-and-purity)).
 
 ### Philosophy
 
@@ -1749,88 +1752,34 @@ fn process<P: Purity>(x) =
 }
 ```
 
-### Limitations and Edge Cases
+### Higher-Order Functions and Purity
 
-#### Limitation 1: Higher-Order Functions
-
-Higher-order functions can accept functions as arguments, which raises the question: what if a pure layer's function receives an impure function as an argument?
+A pure layer can receive a function that has effects, and call it. The rule is about the names *written* in a pure
+layer, not about what happens while its functions run:
 
 ```layer
-@layer utils {
-  fn apply_twice(fn, x) = fn(fn(x))
+@layers [core, debug]
+
+@layer core {
+  fn twice(f, x) = f(f(x))        # ✅ OK - core only names f and x, its parameters
 }
 
-@layer pure_business {
-  fn compute(n) =
-    # Passes a pure function - no problem
-    apply_twice(fn(x) = x * 2, n)  # ✅ OK
-}
+twice(λ(x) -> log(x + 1), 1)      # ✅ OK - log is written in the main expression
+# logs 2 and 3, → 3
+```
 
-@layer<impure> logging_business {
-  fn compute(n) =
-    # Tries to pass an impure function to a pure layer function
-    apply_twice(fn(x) = { debug.log(x); x * 2 }, n)  # ❌ ERROR!
-    # Error: Cannot pass impure function to pure layer 'utils'
+A λ is code of the place where it is written, whoever calls it. So a pure layer cannot make a function with effects:
+
+```layer
+@layer core {
+  fn make() = λ(x) -> log(x)      # ✗ purity violation: pure layer 'core' cannot call 'log'
 }
 ```
 
-**Solution: Context-Based Purity Inference**
-
-The purity of a higher-order function call is determined by:
-1. The **layer where it's defined** (pure or impure)
-2. The **purity of function arguments** passed to it
-
-**Rule**: A pure layer function **cannot accept impure function arguments**, even when called from an impure context.
-
-```layer
-# This works - pure layer, pure arguments
-@layer utils {
-  fn transform(fn, list) = map(fn, list)
-}
-
-@layer business {
-  fn double_all(data) =
-    transform(fn(x) = x * 2, data)  # ✅ Pure fn to pure layer
-}
-
-# This fails - pure layer, impure argument
-@layer<impure> logging {
-  fn log_and_double(data) =
-    transform(fn(x) = { debug.log(x); x * 2 }, data)  # ❌ ERROR
-    # Cannot pass impure function to utils.transform (pure layer)
-}
-```
-
-**Alternative: Make the higher-order function impure**
-
-If you need to accept impure functions, define the higher-order function in an impure layer:
-
-```layer
-@layer<impure> utils_impure {
-  fn transform(fn, list) = map(fn, list)  # Now accepts any function
-}
-
-@layer<impure> logging {
-  fn log_and_double(data) =
-    utils_impure.transform(fn(x) = { debug.log(x); x * 2 }, data)  # ✅ OK
-    # Impure layer can accept impure functions
-}
-```
-
-**Key insight**: The purity of higher-order functions is **statically checkable** at the call site by inspecting:
-- The layer's purity (where the HOF is defined)
-- The function arguments' purity (whether they call impure operations)
-
-No additional syntax needed - the compiler infers purity from context!
+Pure layers therefore never *ask* for an effect. When the impure layers are hidden, every name they use still has a
+definition.
 
 ### Implementation Notes
-
-**Compiler Changes Required**:
-1. Parse purity annotations (`<pure>`, `<impure>`, `<ui>`, etc.)
-2. Track purity for each layer
-3. During function call resolution, check caller purity vs callee purity
-4. Emit error if pure calls impure
-5. Allow impure to call anything
 
 **Type System Integration**:
 ```layer
@@ -1846,7 +1795,7 @@ fn validate : <pure> (String) -> Bool
 ### Summary
 
 **Purity enforcement gives you**:
-- ✅ Compile-time guarantee that pure layers have no side effects
+- ✅ Guarantee, before the program runs, that pure layers ask for no effect
 - ✅ Clear separation between logic (pure) and effects (impure)
 - ✅ Self-documenting code (purity visible in layer declarations)
 - ✅ Refactoring safety (can't accidentally introduce effects)
@@ -1860,12 +1809,10 @@ fn validate : <pure> (String) -> Bool
 ```
 
 **Rules**:
-- Pure can only call pure
+- Pure can only name functions that a pure layer defines (or that it receives as arguments)
 - Impure can call anything
 - Built-in layers (ui, data, debug) are always impure
 - Core is always pure
-
-**Status**: 🚧 Planned for future release
 
 ## Type System
 

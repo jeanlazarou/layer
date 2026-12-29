@@ -4,6 +4,16 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 29, 2026 - A top-level λ can have effects, whoever calls it
+
+- `twice(λ(x) -> log(x), 1)` was a purity violation when `twice` is in a pure layer: the λ ran as if it were code of
+  that layer. `twice(log, 1)` worked, and so did the same λ written in an impure layer. What counts is where `log` is
+  written. For the same reason, a top-level λ called during a combined call (`chain`, `collect`, `fallback`) starts a new
+  combination: it is not code of the layer that calls it.
+- The spec described another rule for functions given to pure layers, which was never implemented.
+
+---
+
 ## December 29, 2026 - Unknown layers in `@layers`; parameters given twice
 
 - A layer listed in `@layers` that the program does not declare is an error, unless it is `core`, `debug`, `ui` or

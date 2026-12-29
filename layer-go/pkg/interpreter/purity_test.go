@@ -189,6 +189,31 @@ func TestExplicitPureAnnotationEnforced(t *testing.T) {
 	}
 }
 
+func TestPureLayerCanReceiveAnEffect(t *testing.T) {
+	// What counts is where log is written, not who calls the function.
+	const layers = "@layers [core, debug, top]\n" +
+		"@layer core { fn twice(f, x) = f(f(x)) fn keep(f, x) = λ(y) -> f(x + y) }\n" +
+		"@layer<impure> top { fn go(x) = twice(λ(y) -> log(y + 1), x) }\n"
+	for _, main := range []string{
+		"twice(λ(x) -> log(x + 1), 1)",
+		"twice(λ(x) -> debug.log(x + 1), 1)",
+		"twice(λ(x) -> (λ(y) -> log(y + 1))(x), 1)",
+		"let f = λ(x) -> log(x + 1) in twice(λ(x) -> f(x), 1)",
+		"go(1)",
+		"keep(λ(x) -> log(x), 1)(2)",
+		"twice(log, 3)",
+	} {
+		if result := mustExecute(t, layers+main); result != int64(3) {
+			t.Errorf("%s: expected 3, got %v", main, result)
+		}
+	}
+	// A λ written in a pure layer is code of this layer.
+	err := executeExpectError(t, "@layers [core, debug]\n@layer core { fn make() = λ(x) -> log(x) }\nmake()(1)")
+	if !strings.Contains(err.Error(), "check error at 2:35: purity violation") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestPureLayerCanCallPureLayer(t *testing.T) {
 	source := `
 	@layers [core, validation]
