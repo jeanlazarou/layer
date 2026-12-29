@@ -81,6 +81,19 @@ func (p *Parser) match(types ...lexer.TokenType) bool {
 	return false
 }
 
+// separator consumes the comma after an item of a list. The last item may do
+// without one, or have one (a trailing comma).
+func (p *Parser) separator(closing lexer.TokenType, symbol string) error {
+	if p.match(lexer.COMMA) {
+		p.advance()
+		return nil
+	}
+	if !p.match(closing) {
+		return p.error(fmt.Sprintf("expected ',' or '%s', got %s", symbol, p.current().Type))
+	}
+	return nil
+}
+
 // Parse parses the entire program
 func (p *Parser) Parse() (*ast.Program, error) {
 	var layersDirective *ast.LayersDirective
@@ -168,8 +181,8 @@ func (p *Parser) parseLayersDirective() (*ast.LayersDirective, error) {
 			Condition: condition,
 		})
 
-		if p.match(lexer.COMMA) {
-			p.advance()
+		if err := p.separator(lexer.RBRACKET, "]"); err != nil {
+			return nil, err
 		}
 	}
 
@@ -360,8 +373,8 @@ func (p *Parser) parseFunctionDef() (*ast.FunctionDef, error) {
 		}
 		params = append(params, param.Value.(string))
 
-		if p.match(lexer.COMMA) {
-			p.advance()
+		if err := p.separator(lexer.RPAREN, ")"); err != nil {
+			return nil, err
 		}
 	}
 
@@ -689,8 +702,8 @@ func (p *Parser) parseListPattern() (*ast.ListPattern, error) {
 			elements = append(elements, pattern)
 		}
 
-		if p.match(lexer.COMMA) {
-			p.advance()
+		if err := p.separator(lexer.RBRACKET, "]"); err != nil {
+			return nil, err
 		}
 	}
 
@@ -732,8 +745,8 @@ func (p *Parser) parseRecordPattern() (*ast.RecordPattern, error) {
 
 		fields[keyToken.Value.(string)] = subPattern
 
-		if p.match(lexer.COMMA) {
-			p.advance()
+		if err := p.separator(lexer.RBRACE, "}"); err != nil {
+			return nil, err
 		}
 	}
 
@@ -766,8 +779,8 @@ func (p *Parser) parseLambda() (*ast.Lambda, error) {
 		}
 		params = append(params, param.Value.(string))
 
-		if p.match(lexer.COMMA) {
-			p.advance()
+		if err := p.separator(lexer.RPAREN, ")"); err != nil {
+			return nil, err
 		}
 	}
 
@@ -808,7 +821,13 @@ func (p *Parser) parseBinaryOp(precedence int) (ast.Node, error) {
 		}
 
 		operator := p.advance()
-		right, err := p.parseBinaryOp(opPrecedence + 1)
+		// The right side only takes stronger operators, so a - b - c is
+		// (a - b) - c. Powers go the other way: a ^ b ^ c is a ^ (b ^ c).
+		rightPrecedence := opPrecedence + 1
+		if operator.Type == lexer.CARET {
+			rightPrecedence = opPrecedence
+		}
+		right, err := p.parseBinaryOp(rightPrecedence)
 		if err != nil {
 			return nil, err
 		}
@@ -824,11 +843,19 @@ func (p *Parser) parseBinaryOp(precedence int) (ast.Node, error) {
 	return left, nil
 }
 
-// parseUnaryOp parses unary operations
+// parseUnaryOp parses unary operations. A minus applies to what follows it
+// directly; `not` applies to a whole comparison: not a == b is not (a == b),
+// and not a and b is (not a) and b.
 func (p *Parser) parseUnaryOp() (ast.Node, error) {
 	if p.match(lexer.MINUS, lexer.NOT) {
 		opToken := p.advance()
-		operand, err := p.parseUnaryOp()
+		var operand ast.Node
+		var err error
+		if opToken.Type == lexer.NOT {
+			operand, err = p.parseBinaryOp(p.getPrecedence(lexer.EQ))
+		} else {
+			operand, err = p.parseUnaryOp()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -879,8 +906,8 @@ func (p *Parser) parsePostfix() (ast.Node, error) {
 					arguments = append(arguments, arg)
 				}
 
-				if p.match(lexer.COMMA) {
-					p.advance()
+				if err := p.separator(lexer.RPAREN, ")"); err != nil {
+					return nil, err
 				}
 			}
 
@@ -1104,8 +1131,8 @@ func (p *Parser) parseListLiteral() (*ast.ListLiteral, error) {
 		}
 		elements = append(elements, elem)
 
-		if p.match(lexer.COMMA) {
-			p.advance()
+		if err := p.separator(lexer.RBRACKET, "]"); err != nil {
+			return nil, err
 		}
 	}
 
@@ -1186,8 +1213,8 @@ func (p *Parser) parseRecordFields() (map[string]ast.Node, error) {
 		}
 		fields[key] = value
 
-		if p.match(lexer.COMMA) {
-			p.advance()
+		if err := p.separator(lexer.RBRACE, "}"); err != nil {
+			return nil, err
 		}
 	}
 	if _, err := p.expect(lexer.RBRACE); err != nil {

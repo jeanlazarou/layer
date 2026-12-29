@@ -335,3 +335,33 @@ func TestParseBlendMapErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestParseCommas(t *testing.T) {
+	// A missing comma is an error everywhere, a trailing one is not.
+	for src, want := range map[string]string{
+		"f(1 2)":              "1:5: expected ',' or ')', got NUMBER",
+		"f(?, 1 2)":           "expected ',' or ')'",
+		"[1 2]":               "expected ',' or ']'",
+		"{a: 1 b: 2}":         "expected ',' or '}'",
+		"{r | a: 1 b: 2}":     "expected ',' or '}'",
+		"λ(x y) -> x":         "expected ',' or ')'",
+		"@layers [core ui] 1": "expected ',' or ']'",
+		"@layers [core] @layer core { fn f(x y) = x } 1": "expected ',' or ')'",
+		"match v with | [a b] -> a":                      "expected ',' or ']'",
+		"match v with | {a: x b: y} -> x":                "expected ',' or '}'",
+	} {
+		tokens, _ := lexer.Tokenize(src)
+		if _, err := Parse(tokens); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want error containing %q", src, err, want)
+		}
+	}
+	for _, src := range []string{
+		"f(1, 2,)", "f()", "[1, 2,]", "[]", "{a: 1,}", "{}", "λ(x,) -> x", "@layers [core, ui,] 1",
+		"match v with | [a, ...rest] -> a | {a: x,} -> x",
+	} {
+		tokens, _ := lexer.Tokenize(src)
+		if _, err := Parse(tokens); err != nil {
+			t.Errorf("%q: %v", src, err)
+		}
+	}
+}

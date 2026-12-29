@@ -226,6 +226,30 @@ let m = {count: 1, step: 2} in
 - `{record | field: value, ...}` (Elm syntax) returns a copy with the listed fields replaced. Every listed
   field must already exist — a misspelled field is an error instead of a silently added one.
 
+### Operators
+
+From the strongest to the weakest:
+
+| Operators | Grouping |
+|---|---|
+| `f(x)`, `r.field` | |
+| `-x` | |
+| `^` | from the right: `2 ^ 3 ^ 2` is `2 ^ (3 ^ 2)`, 512 |
+| `*`, `/`, `%` | from the left |
+| `+`, `-` | from the left: `5 - 2 - 1` is `(5 - 2) - 1` |
+| `<`, `>`, `<=`, `>=` | from the left |
+| `==`, `!=` | from the left |
+| `not x` | `not a == b` is `not (a == b)` |
+| `and` | `not a and b` is `(not a) and b` |
+| `or` | |
+
+The minus sign is stronger than `^`: `-2 ^ 2` is `(-2) ^ 2`, 4.
+
+### Commas
+
+The items of a list, the fields of a record, arguments, parameters and layers are separated by commas; one more
+after the last item is allowed: `[1, 2,]`. A missing comma is an error: `max(1 2)`.
+
 ### Conditionals
 
 `if <cond> then <a> else <b>` is an expression. `if`, `then` and `else` are soft keywords. Only the taken

@@ -4,6 +4,16 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 29, 2026 - How operators group; commas are required
+
+- `not` applies to a whole comparison: `not a == b` is `not (a == b)`. It was `(not a) == b`, an error for
+  anything but booleans. `not a and b` is still `(not a) and b`.
+- `^` groups from the right: `2 ^ 3 ^ 2` is 512. It was 64.
+- A missing comma between arguments, parameters, list items, record fields or layers is an error (`max(1 2)`). It was
+  accepted. A trailing comma still is.
+
+---
+
 ## November 14, 2026 - Interactive apps (model / update / view); records
 
 - Records: field access `r.field` (a local value shadows a layer name) and Elm-style update `{r | f: v}`

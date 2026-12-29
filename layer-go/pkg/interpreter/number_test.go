@@ -122,3 +122,32 @@ func TestClosuresKeepTheirScope(t *testing.T) {
 		}
 	}
 }
+
+// How operators group, seen in the results.
+func TestOperatorGrouping(t *testing.T) {
+	for src, want := range map[string]string{
+		`2 ^ 3 ^ 2`:                  "512", // 2 ^ (3 ^ 2)
+		`(2 ^ 3) ^ 2`:                "64",
+		`2 * 3 ^ 2`:                  "18",
+		`2 ^ -1`:                     "0.5",
+		`5 - 2 - 1`:                  "2",
+		`not 1 == 2`:                 "true", // not (1 == 2)
+		`not 1 + 1 > 3`:              "true",
+		`not true and false`:         "false", // (not true) and false
+		`not false or true`:          "true",
+		`not not 1 == 1`:             "true",
+		`true == not 1 == 2`:         "true",
+		`false and not 1 == 2`:       "false",
+		`not (true and false)`:       "true",
+		`(not true) == false`:        "true",
+		`not 2 ^ 2 ^ 3 == 256`:       "false",
+		`if not 1 > 2 then 1 else 0`: "1",
+	} {
+		v, err := evalNumber(t, src)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if got := ShowNested(v); got != want {
+			t.Errorf("%s = %s, want %s", src, got, want)
+		}
+	}
+}
