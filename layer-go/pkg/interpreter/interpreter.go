@@ -821,7 +821,11 @@ func (i *Interpreter) lookupWithBlend(node ast.Node, name string) (interface{}, 
 			}
 			for j := len(values) - 2; j >= 0; j-- {
 				// Replace the first arg with the piped result; keep the rest.
-				chainArgs := append([]interface{}{result}, args[1:]...)
+				// Without arguments, the result is passed alone.
+				chainArgs := []interface{}{result}
+				if len(args) > 1 {
+					chainArgs = append(chainArgs, args[1:]...)
+				}
 				result, err = callValue(values[j], chainArgs...)
 				if err != nil {
 					return nil, err

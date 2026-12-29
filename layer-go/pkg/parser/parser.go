@@ -200,8 +200,9 @@ func (p *Parser) parseLayersDirective() (*ast.LayersDirective, error) {
 
 	// Optional blend mode: `blend: <mode>` for every name, or a per-function
 	// map `blend: {fetch: fallback, total: chain, _: collect}` where `_` is
-	// the default for names not listed.
-	if p.isWord("blend") {
+	// the default for names not listed. Without the colon, `blend` is a name
+	// of the main expression.
+	if p.isWord("blend") && p.peek(1).Type == lexer.COLON {
 		p.advance() // consume "blend"
 		if _, err := p.expect(lexer.COLON); err != nil {
 			return nil, err

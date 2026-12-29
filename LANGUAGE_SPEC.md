@@ -1120,7 +1120,7 @@ scale(3, 10)
 
 This means every layer in the chain can have the **same signature** as the bottom layer. The first parameter changes (it carries the pipeline value); the rest stay the same. Think of it as: the pipeline partially applies the bottom layer, then each upper layer refines the result while still having access to the original call context.
 
-**Rule**: in `chain` mode, the first parameter is always the flowing value. Remaining parameters are read-only context shared by all layers.
+**Rule**: in `chain` mode, the first parameter is always the flowing value. Remaining parameters are read-only context shared by all layers. A call without arguments starts the pipeline too: the bottom layer has no parameter, and each layer above takes the result as its only one.
 
 Useful for **transformation pipelines** where each layer applies a step and may need the original call context.
 

@@ -4,6 +4,15 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 29, 2026 - `chain` without arguments; `blend` as a name
+
+- With `chain`, a call without arguments was an internal error ("slice bounds out of range"). The bottom layer is called
+  without arguments, and each layer above with the result alone.
+- After `@layers [...]`, `blend` is only a clause when a colon follows it: the main expression can start with a function
+  of this name.
+
+---
+
 ## December 29, 2026 - A top-level λ can have effects, whoever calls it
 
 - `twice(λ(x) -> log(x), 1)` was a purity violation when `twice` is in a pure layer: the λ ran as if it were code of

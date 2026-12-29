@@ -139,6 +139,33 @@ func TestBlendModeChain(t *testing.T) {
 	}
 }
 
+func TestBlendModeChainWithoutArguments(t *testing.T) {
+	// The bottom layer has no arguments; each layer above gets the result.
+	const layers = "@layers [core, extra, more] blend: chain\n" +
+		"@layer core { fn start() = 2 }\n@layer extra { fn start(n) = n * 10 }\n@layer more { fn start(n) = n + 1 }\n"
+	if result := mustExecute(t, layers+"start()"); result != int64(21) {
+		t.Errorf("expected 21, got %v", result)
+	}
+	// A layer above that takes no argument is an ordinary error.
+	mustFail(t, "@layers [core, extra] blend: chain\n@layer core { fn f() = 1 }\n@layer extra { fn f() = 2 }\nf()",
+		"extra.f expects 0 arguments, got 1")
+}
+
+func TestBlendIsNotReserved(t *testing.T) {
+	const layer = "@layer core { fn blend(n) = n + 1 }\n"
+	for source, want := range map[string]interface{}{
+		"@layers [core] blend(1)":                            nil, // undefined here, but not a parser error
+		"@layers [core] blend: chain\n" + layer + "blend(1)": int64(2),
+		"@layers [core]\n" + layer + "blend(1)":              int64(2),
+	} {
+		if want == nil {
+			mustFail(t, source, "undefined name 'blend'")
+		} else if result := mustExecute(t, source); result != want {
+			t.Errorf("%s: expected %v, got %v", source, want, result)
+		}
+	}
+}
+
 func TestBlendModeChainSingleLayer(t *testing.T) {
 	// chain with only one layer defining the function behaves like override
 	source := `
