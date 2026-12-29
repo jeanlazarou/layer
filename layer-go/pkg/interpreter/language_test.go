@@ -2,6 +2,7 @@ package interpreter
 
 import (
 	"errors"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -706,4 +707,52 @@ func TestAppValidation(t *testing.T) {
 	mustFail(t, src("{init: init(), update: 1, view: page}"), "app update must be a function")
 	mustFail(t, src("{init: init(), update: update, view: page, extra: 1}"), "unknown app field 'extra'")
 	mustFail(t, src("{init: {f: page}, update: update, view: page}"), "app init must be plain data: init.f is a function")
+}
+
+// Many nested expressions in the function that never ends: Go's stack must
+// not be exhausted before the depth limit (Go would stop the whole process).
+// Both are ten times smaller here, for a test that needs little memory.
+func TestRunawayRecursionOfALargeFunction(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(100_000_000))
+	body := "f(n + 1)"
+	for k := 0; k < 5; k++ {
+		body = "(let a = 1 in (0 + (if true then " + body + " else 0)))"
+	}
+	tokens, _ := lexer.Tokenize("@layer core { fn f(n) = " + body + " }\nf(1)")
+	program, _ := parser.Parse(tokens)
+	interp := NewInterpreter()
+	interp.MaxCallDepth = 10000
+	_, err := interp.Execute(program)
+	if err == nil || !strings.Contains(err.Error(), "maximum call depth (10000) exceeded") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestFunctionDefinedTwice(t *testing.T) {
+	mustFail(t, "@layer core {\n fn f(a) = 1\n fn f(a) = 2\n}\nf(1)", "'core.f' is already defined at line 2")
+	mustFail(t, "@layer core { fn f(a) = 1 }\n@layer core { fn f(a) = 2 }\nf(1)", "'core.f' is already defined at line 1")
+	v, _, err := run(t, "@layer core { fn f(a) = 1 }\n@layer top { fn f(a) = core.f(a) + 1 }\nf(1)")
+	if err != nil || v != int64(2) {
+		t.Errorf("two layers can define the same function: %v, %v", v, err)
+	}
+	// Replacing a built-in one is not defining it twice.
+	if _, _, err := run(t, "@layers [core, debug]\n@layer debug { fn log(m) = m }\nlog(1)"); err != nil {
+		t.Error(err)
+	}
+}
+
+// Without @layers, a debug layer has its functions too.
+func TestBuiltinLayerWithoutADirective(t *testing.T) {
+	v, interp, err := run(t, "@layer core { fn f(n) = n }\n@layer debug { fn f(n) = let _ = log(n) in core.f(n) }\nf(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v != int64(1) || strings.Join(interp.Logs(), "|") != "[INFO] 1" {
+		t.Errorf("got %v, logs %q", v, interp.Logs())
+	}
+	mustFail(t, "log(1)", "which is not in @layers")
+}
+
+func TestLogTakesOneValue(t *testing.T) {
+	mustFail(t, "@layers [core, debug]\nlog(1, 2)", "log expects 1 argument (value), got 2")
 }

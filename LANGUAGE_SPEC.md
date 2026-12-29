@@ -2234,11 +2234,12 @@ debug.log(data.unwrap(username, "No user"))
 
 1. Parse Layer source file (one main expression at most; trailing tokens are an error)
 2. Evaluate `if <expr>` conditions in `@layers`; exclude disabled layers
-3. Build layer stack from the remaining enabled layers (core always at bottom)
+3. Build layer stack from the remaining enabled layers (core always at bottom). Without `@layers`, every layer declared in
+   the file is enabled, in the order of the file; a declared `debug`, `ui` or `data` has its built-in functions
 4. Evaluate each enabled layer's definitions in order
 5. **Static checks** over every function body and the main expression, before anything runs:
    undefined names, references to unknown or inactive layers (`audit.f` when `audit` is hidden), missing
-   members (`core.fibb`), and purity violations — including in branches that would never execute. All
+   members (`core.fibb`), a function defined twice in the same layer, and purity violations — including in branches that would never execute. All
    problems are reported together, each with a line and column.
 6. Execute main expression with composed layer context
 

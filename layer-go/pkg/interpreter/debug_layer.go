@@ -18,8 +18,8 @@ func SetupDebugLayer(lc *layers.LayerContext, interp *Interpreter) {
 	// log(value) - logs the value and returns it, so it can wrap any
 	// expression: log(compute(x))
 	lc.Define("log", func(args ...interface{}) (interface{}, error) {
-		if len(args) == 0 {
-			return nil, fmt.Errorf("log expects at least 1 argument")
+		if len(args) != 1 {
+			return nil, fmt.Errorf("log expects 1 argument (value), got %d", len(args))
 		}
 		interp.emit("[INFO] " + Show(args[0]))
 		return args[0], nil

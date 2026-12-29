@@ -10,6 +10,5 @@ package interpreter
 // to keep memory use reasonable.
 const defaultMaxCallDepth = 20000
 
-// stackHopEvery is a variable (not a constant) so the modulo in Closure.Call
-// compiles when it is zero on other platforms.
+// stackHopEvery is the number of nested calls that share a goroutine.
 var stackHopEvery = 200

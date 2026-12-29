@@ -111,9 +111,20 @@ func (i *Interpreter) check(program *ast.Program, decls []*ast.LayerDeclaration)
 		globals = globals.with(name)
 	}
 
+	// A layer defines a function once, also when it has several blocks: the
+	// second definition would silently replace the first.
+	defined := make(map[string]int) // "layer.name" → line
 	for _, decl := range decls {
 		c.layer = decl.LayerName
 		for _, def := range decl.Definitions {
+			if fd, ok := def.(*ast.FunctionDef); ok {
+				name := decl.LayerName + "." + fd.Name
+				if line, twice := defined[name]; twice {
+					c.report(fd, fmt.Sprintf("'%s' is already defined at line %d", name, line))
+				} else {
+					defined[name] = fd.Pos().Line
+				}
+			}
 			c.walk(def, globals)
 		}
 	}

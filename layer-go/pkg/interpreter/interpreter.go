@@ -82,7 +82,7 @@ func (c *Closure) Call(args ...interface{}) (interface{}, error) {
 	}
 	var result interface{}
 	var err error
-	if stackHopEvery > 0 && interp.depth%stackHopEvery == 0 {
+	if interp.depth%stackHopEvery == 0 {
 		result, err = interp.evalOnFreshGoroutine(c.Body, env)
 	} else {
 		result, err = interp.Eval(c.Body, env)
@@ -97,8 +97,8 @@ func (c *Closure) Call(args ...interface{}) (interface{}, error) {
 	return result, err
 }
 
-// evalOnFreshGoroutine evaluates node on a new goroutine and waits for it.
-// Under WebAssembly, parking the current goroutine unwinds the browser's
+// evalOnFreshGoroutine evaluates node on a new goroutine and waits for it: the
+// new goroutine has a stack of its own (see limits_other.go). Under WebAssembly, parking the current goroutine unwinds the browser's
 // native call stack, so the new goroutine starts with an empty one. The
 // interpreter is not used concurrently: the caller is blocked meanwhile.
 func (i *Interpreter) evalOnFreshGoroutine(node ast.Node, env *Env) (interface{}, error) {
@@ -970,6 +970,15 @@ func (i *Interpreter) Load(program *ast.Program) error {
 	}
 
 	decls := activeDeclarations(program, enabled)
+	if program.LayersDirective == nil {
+		// Every declared layer is active; a built-in one (debug, ui, data)
+		// comes with its functions, as when @layers lists it.
+		for _, decl := range decls {
+			if err := i.EnableLayer(decl.LayerName); err != nil {
+				return err
+			}
+		}
+	}
 
 	// Apply purity annotations before evaluating any definitions, so that
 	// a layer's purity is known regardless of declaration order.

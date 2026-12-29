@@ -4,6 +4,18 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 29, 2026 - Functions defined twice; recursion of large functions
+
+- A function defined twice in the same layer is an error ("'core.f' is already defined at line 2"), also in two blocks of
+  the layer. The last definition won, silently.
+- Runaway recursion of a function with many nested expressions is the usual error. On the command line it exhausted Go's
+  stack before the depth limit, and the whole process stopped.
+- Without `@layers`, a declared `debug`, `ui` or `data` layer has its built-in functions: `log` was undefined. Such a
+  layer is then impure, as with `@layers`.
+- `log` takes one value: `log("a", 2)` is an error. The second one was ignored.
+
+---
+
 ## December 29, 2026 - Equality of lists and records; exact integers
 
 - `==` compares lists and records by what they hold. It was an internal error ("comparing uncomparable type").
