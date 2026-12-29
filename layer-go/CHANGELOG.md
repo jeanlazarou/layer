@@ -9,6 +9,7 @@ Complete history of the Go/WASM implementation migration.
 - `not` applies to a whole comparison: `not a == b` is `not (a == b)`. It was `(not a) == b`, an error for
   anything but booleans. `not a and b` is still `(not a) and b`.
 - `^` groups from the right: `2 ^ 3 ^ 2` is 512. It was 64.
+- `^` is stronger than a minus sign: `-2 ^ 2` is -4. It was 4.
 - A missing comma between arguments, parameters, list items, record fields or layers is an error (`max(1 2)`). It was
   accepted. A trailing comma still is.
 

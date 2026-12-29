@@ -233,8 +233,8 @@ From the strongest to the weakest:
 | Operators | Grouping |
 |---|---|
 | `f(x)`, `r.field` | |
-| `-x` | |
 | `^` | from the right: `2 ^ 3 ^ 2` is `2 ^ (3 ^ 2)`, 512 |
+| `-x` | `-2 ^ 2` is `-(2 ^ 2)`, -4 |
 | `*`, `/`, `%` | from the left |
 | `+`, `-` | from the left: `5 - 2 - 1` is `(5 - 2) - 1` |
 | `<`, `>`, `<=`, `>=` | from the left |
@@ -242,8 +242,6 @@ From the strongest to the weakest:
 | `not x` | `not a == b` is `not (a == b)` |
 | `and` | `not a and b` is `(not a) and b` |
 | `or` | |
-
-The minus sign is stronger than `^`: `-2 ^ 2` is `(-2) ^ 2`, 4.
 
 ### Commas
 

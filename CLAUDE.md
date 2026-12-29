@@ -74,7 +74,7 @@ Key interpreter files (`layer-go/pkg/interpreter/`):
   by every change to the stack: keep it so when adding one) and arithmetic on two numbers skips the layer lookup
   (`numberOp` in core_layer.go must agree with the operators defined there; a test compares them). Measure with
   `go test ./pkg/runner -bench Scene -run xxx`.
-- **Grouping**: `^` groups from the right; `not` applies to a whole comparison (`not a == b` is `not (a == b)`) but is
+- **Grouping**: `^` groups from the right, and is stronger than a minus sign (`-2 ^ 2` is -4); `not` applies to a whole comparison (`not a == b` is `not (a == b)`) but is
   stronger than `and`. Commas between items are required, a trailing one is allowed (`Parser.separator`).
 - **`and` / `or` short-circuit** in `Eval`, before the operator lookup; the static checks still walk both sides.
 - **Activation**: with an `@layers [...]` directive, only listed layers are active; a declared but unlisted

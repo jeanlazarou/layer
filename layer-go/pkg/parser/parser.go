@@ -843,19 +843,17 @@ func (p *Parser) parseBinaryOp(precedence int) (ast.Node, error) {
 	return left, nil
 }
 
-// parseUnaryOp parses unary operations. A minus applies to what follows it
-// directly; `not` applies to a whole comparison: not a == b is not (a == b),
+// parseUnaryOp parses unary operations. A minus is weaker than a power and
+// stronger than the other operators: -a ^ b is -(a ^ b). `not` applies to a whole comparison: not a == b is not (a == b),
 // and not a and b is (not a) and b.
 func (p *Parser) parseUnaryOp() (ast.Node, error) {
 	if p.match(lexer.MINUS, lexer.NOT) {
 		opToken := p.advance()
-		var operand ast.Node
-		var err error
+		weakest := lexer.CARET // the weakest operator that the operand can have
 		if opToken.Type == lexer.NOT {
-			operand, err = p.parseBinaryOp(p.getPrecedence(lexer.EQ))
-		} else {
-			operand, err = p.parseUnaryOp()
+			weakest = lexer.EQ
 		}
+		operand, err := p.parseBinaryOp(p.getPrecedence(weakest))
 		if err != nil {
 			return nil, err
 		}
