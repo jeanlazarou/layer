@@ -20,7 +20,8 @@ type File struct {
 	// blank line from the first @layer block.
 	Header string `json:"header"`
 	// EnabledLayers holds the layer names from the @layers directive, in
-	// declaration order (conditional entries are included by name).
+	// declaration order (conditional entries are included by name). Without
+	// the directive, every declared layer is active: it holds them all.
 	EnabledLayers []string `json:"enabledLayers"`
 	// Conditions maps a layer listed with a condition (`debug if env ==
 	// "dev"`) to the condition's source text, on one line and without
@@ -30,7 +31,8 @@ type File struct {
 	// including blocks not listed in @layers (inactive layers).
 	DeclaredLayers []string `json:"declaredLayers"`
 	// Layers maps each @layer block name to its dedented body source. The
-	// comments written above the block come first.
+	// comments written above the block come first. A layer may have several
+	// blocks: they are joined.
 	Layers map[string]string `json:"layers"`
 	// Purity maps a layer name to its explicit annotation ("pure" or
 	// "impure") when the block was written as @layer<...> name.
@@ -78,6 +80,9 @@ func Split(source string) (*File, error) {
 	}
 	for _, decl := range program.LayerDeclarations {
 		file.DeclaredLayers = append(file.DeclaredLayers, decl.LayerName)
+		if program.LayersDirective == nil {
+			file.EnabledLayers = append(file.EnabledLayers, decl.LayerName)
+		}
 		switch decl.Purity {
 		case "":
 		case "pure":
@@ -187,7 +192,11 @@ func Split(source string) (*File, error) {
 			if above != "" && strings.HasPrefix(code, "#") {
 				above += "\n" // keep them apart from the block's own comments
 			}
-			file.Layers[name] = joinComments(above, code)
+			code = joinComments(above, code)
+			if earlier := file.Layers[name]; earlier != "" {
+				code = earlier + "\n\n" + code
+			}
+			file.Layers[name] = code
 			lastLayer, after = name, closing+1
 			if pos := offsetOf(tokens[closing]) + 1; pos > mainStart {
 				mainStart = pos
