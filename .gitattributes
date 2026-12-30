@@ -1,0 +1,2 @@
+# Built by `pnpm build:page`: the player and the interpreter in one file.
+layer-go/pkg/webpage/page.html -diff linguist-generated

@@ -62,6 +62,7 @@ cd layer-go
 go run ./cmd/layer run ../examples/fibonacci.layer
 go run ./cmd/layer check ../examples/calculator.layer         # static checks only
 go run ./cmd/layer run -D env=dev app.layer                    # for @layers [core, debug if env == "dev"]
+go run ./cmd/layer export ../examples/scene_song.layer         # scene_song.html: runs it in a browser, offline
 ```
 
 ## What's different

@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { build } from 'vite'
@@ -1070,6 +1071,38 @@ test('exporting a plain program shows its logs and result; one with errors is no
   const result = await openExported(page, testInfo)
   await expect(result.locator('main')).toContainText('[INFO] factorial(5)')
   await expect(result.locator('.result')).toHaveText('120')
+})
+
+test('layer export makes the same page on the command line', async ({ page }, testInfo) => {
+  test.skip(!!process.env.E2E_BASE_URL, 'tests this repository, not the deployed site')
+  const command = testInfo.outputPath('layer')
+  execFileSync('go', ['build', '-o', command, './cmd/layer'], { cwd: '../../layer-go' })
+  const open = async (example: string, ...options: string[]) => {
+    const file = testInfo.outputPath('page.html')
+    execFileSync(command, ['export', ...options, '-o', file, example.endsWith('.layer') ? example : `../../examples/${example}.layer`])
+    await page.goto(pathToFileURL(file).href)
+  }
+
+  await open('scene_song')
+  await expect(page).toHaveTitle('scene_song')
+  await expect(page.getByRole('img', { name: /Picture of/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Switch mirror' })).toHaveAttribute('aria-pressed', 'false')
+
+  await open('app_counter')
+  await page.getByRole('button', { name: '+', exact: true }).click()
+  await expect(page.getByRole('main')).toContainText('Count: 1')
+
+  // Variables: the given one, else the default.
+  await open('conditional_shipping', '-D', 'weight=12')
+  await expect(page.getByRole('main')).toContainText(/^12 kg over \d+ km: /)
+  await open('conditional_shipping')
+  await expect(page.getByRole('main')).toContainText(/^(?!12 )\d+ kg over \d+ km: /)
+
+  // Without @layers, every layer is active; a layer may have two blocks.
+  const program = testInfo.outputPath('all.layer')
+  await writeFile(program, '@layer core { fn f(x) = x + 1 }\n@layer top { fn f(x) = core.f(x) * g(x) }\n@layer top { fn g(x) = 10 }\nf(1)')
+  await open(program)
+  await expect(page.getByRole('main')).toHaveText('20')
 })
 
 // ── The player in another app ────────────────────────────────────────────────

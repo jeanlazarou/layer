@@ -111,6 +111,20 @@ from the disk in any recent browser; nothing is fetched.
 Condition variables keep the values they have in the editor when you export. Files the program writes with the
 data layer are kept in the browser too; the ones written in the editor are not in the page.
 
+`layer export` makes the same page on the command line, without the editor:
+
+```bash
+layer export song.layer                         # writes song.html in the current folder
+layer export -D env=dev -o demo.html app.layer  # a variable's value, another file name
+```
+
+It checks the program first, as `layer check` does, but doesn't run it. A variable that a condition reads and `-D`
+doesn't give starts at its default, as in the editor. Without `-o`, a file that isn't an exported page is never
+replaced.
+
+Both fill in one page, built by `frontend/pagePlugin.ts`. The `layer` command contains a copy of it,
+`layer-go/pkg/webpage/page.html`: run `pnpm build:page` after changing the player or rebuilding the interpreter.
+
 ## A picture in another app
 
 `pnpm build:player` writes the player as a library in `frontend/dist-player/`, for another web app to copy:
@@ -169,7 +183,7 @@ frontend/src/
   scene.ts                    a picture's data, drawn on a canvas
   graph.ts                    program graph: nodes/cords from describeLayer, focus, layout, cord routing
   repatch.ts                  edits from the graph: re-patch a reference, add a pass-through, wrap in a layer
-  exportPage.ts               makes an exported page: interpreter, player and program in one file
+  exportPage.ts               makes an exported page: puts the program in the page of pagePlugin.ts
   uiXml.ts, padSpec.ts        views and xy_pads as data, shared by the editor and the player
   player/                     the script of exported pages: plain DOM, no React
     page.ts                   starts the interpreter, then shows a picture, an app or a result

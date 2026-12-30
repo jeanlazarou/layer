@@ -24,21 +24,11 @@ function loadScript(src: string): Promise<void> {
 
 async function loadWasm(): Promise<void> {
   await loadScript(asset('wasm_exec.js'))
-  await startInterpreter(await (await fetchAsset('layer.wasm')).arrayBuffer())
-}
-
-async function fetchAsset(name: string): Promise<Response> {
-  const response = await fetch(asset(name))
+  const response = await fetch(asset('layer.wasm'))
   if (!response.ok) {
-    throw new Error(`Could not fetch ${name} (${response.status}). Run layer-go/build-wasm.sh first.`)
+    throw new Error(`Could not fetch layer.wasm (${response.status}). Run layer-go/build-wasm.sh first.`)
   }
-  return response
-}
-
-/** The interpreter's files, for an exported page. */
-export async function interpreterFiles(): Promise<{ glue: string; wasm: ArrayBuffer }> {
-  const [glue, wasm] = await Promise.all([fetchAsset('wasm_exec.js'), fetchAsset('layer.wasm')])
-  return { glue: await glue.text(), wasm: await wasm.arrayBuffer() }
+  await startInterpreter(await response.arrayBuffer())
 }
 
 /** Load the interpreter (idempotent). */

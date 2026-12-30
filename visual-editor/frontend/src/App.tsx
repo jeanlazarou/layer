@@ -596,8 +596,11 @@ function App() {
         setExportNote(`Not exported, the program has errors: ${describeLocation(locateIssue(error, program), layers)} ${error.message}`)
         return
       }
+      // Only the variables its conditions read, those of hidden layers too.
+      const names = conditionNames(layers.map(l => ({ ...l, enabled: true })))
+      const used = Object.fromEntries(Object.entries(vars).filter(([v]) => names.has(v)))
       const name = `${projectName || 'program'}.html`
-      download(name, await exportPage({ name: projectName, source: serializeProject(layers, mainCode, blend, header), vars }, program.usesScene), 'text/html')
+      download(name, await exportPage({ name: projectName, source: serializeProject(layers, mainCode, blend, header), vars: used }, program.usesScene), 'text/html')
       setExportNote(`Exported ${name}. It opens in any recent browser, without a network.`)
     } catch (error) {
       setExportNote(`Not exported: ${error instanceof Error ? error.message : error}`)

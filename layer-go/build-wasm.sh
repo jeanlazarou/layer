@@ -3,7 +3,8 @@
 #
 # Writes layer.wasm and the matching wasm_exec.js (the Go JS runtime glue,
 # which must come from the same Go version that compiled the module) into
-# visual-editor/frontend/public/.
+# visual-editor/frontend/public/. The page that `layer export` fills contains
+# them too: `pnpm build:page` (in visual-editor/frontend) rebuilds it.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -29,3 +30,4 @@ cp "$WASM_EXEC" "$OUT_DIR/wasm_exec.js"
 
 echo "✅ $(ls -lh "$OUT_DIR/layer.wasm" | awk '{print $5}') → $OUT_DIR/layer.wasm"
 echo "✅ wasm_exec.js copied from $WASM_EXEC"
+echo "Next: pnpm build:page (in visual-editor/frontend) puts it in the page of 'layer export'"

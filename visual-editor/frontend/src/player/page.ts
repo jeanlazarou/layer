@@ -1,5 +1,5 @@
-// The script of an exported page (src/exportPage.ts puts it there, with the
-// interpreter and the program). It runs without the editor and without a
+// The script of an exported page (pagePlugin.ts puts it there, with the
+// interpreter; the program is added when exporting). It runs without the editor and without a
 // network: no React, no Material UI, nothing fetched.
 import { switchableLayers } from '../program'
 import type { ExportedProgram } from '../exportPage'
