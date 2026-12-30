@@ -32,6 +32,34 @@ test()
 	}
 }
 
+// Without @layers every declared layer runs, so none of them is hidden.
+func TestSplitWithoutDirectiveEnablesDeclaredLayers(t *testing.T) {
+	for source, want := range map[string]string{
+		"@layer core { fn f(x) = x }\n@layer top { fn f(x) = core.f(x) * 10 }\nf(1)":    "core,top",
+		"@layers [core]\n@layer core { fn f(x) = x }\n@layer top { fn f(x) = 1 }\nf(1)": "core",
+		"@layers []\n@layer top { fn f(x) = 1 }\n1":                                     "",
+		"1 + 1": "",
+	} {
+		file, err := Split(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(file.EnabledLayers, ","); got != want {
+			t.Errorf("%s\nenabled layers %q, want %q", source, got, want)
+		}
+	}
+}
+
+func TestSplitJoinsTheBlocksOfALayer(t *testing.T) {
+	file, err := Split("@layer a { fn f(x) = 1 }\n@layer b { fn h(x) = 3 }\n# more\n@layer a { fn g(x) = 2 }\nf(1) + g(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := file.Layers["a"], "fn f(x) = 1\n\n# more\nfn g(x) = 2"; got != want {
+		t.Errorf("layer a is %q, want %q", got, want)
+	}
+}
+
 func TestSplitLayerCode(t *testing.T) {
 	source := `@layers [core, debug]
 
