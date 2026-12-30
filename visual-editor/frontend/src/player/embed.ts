@@ -50,7 +50,7 @@ export function playPicture(box: HTMLElement, source: string, options: PictureOp
   const project = readProgram(source)
   const prepareWith = (data: Record<string, unknown>) => {
     const filled = withData(project, data)
-    return prepare(filled.project, filled.project.layers, {}, filled.given)
+    return prepare(filled.project, filled.project.layers, filled.given)
   }
   let current = prepareWith(options.data ?? {})
 

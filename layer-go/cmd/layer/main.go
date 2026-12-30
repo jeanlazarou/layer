@@ -3,6 +3,7 @@
 //	layer run [-D name=value]... program.layer   run a program, print its result
 //	layer run --send '"inc"' --send '{step: 2}' app.layer   drive an app with messages
 //	layer check program.layer                    load + static checks, no main expression
+//	layer export [-o page.html] program.layer    a web page that runs the program
 //	layer program.layer                          shorthand for "layer run"
 //
 // Logs (log, trace, print, ...) go to stderr; the result goes to stdout. For
@@ -14,12 +15,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/jeanlazarou/layer/pkg/runner"
+	"github.com/jeanlazarou/layer/pkg/webpage"
 )
 
 func main() {
@@ -76,6 +80,10 @@ func usage(w io.Writer) {
                                                its model and view (MSG is a Layer
                                                expression, e.g. '"inc"' or '{step: 2}')
   layer check [-D name=value]... program.layer load and statically check a program
+  layer export [-D name=value]... [-o page.html] program.layer
+                                               write the program as a web page that
+                                               runs it, also without a network (by
+                                               default program.html, here)
   layer program.layer                          same as "layer run"
 
 -D seeds a top-level variable, e.g. for conditional layers:
@@ -90,7 +98,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	mode := "run"
 	switch args[0] {
-	case "run", "check":
+	case "run", "check", "export":
 		mode = args[0]
 		args = args[1:]
 	case "-h", "--help", "help":
@@ -103,7 +111,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	vars := varFlags{}
 	fs.Var(vars, "D", "seed a variable: -D name=value (repeatable)")
 	var sends listFlag
-	fs.Var(&sends, "send", "send a message to an app (a Layer expression; repeatable)")
+	var output string
+	if mode == "export" {
+		fs.StringVar(&output, "o", "", "the page to write")
+	} else {
+		fs.Var(&sends, "send", "send a message to an app (a Layer expression; repeatable)")
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -119,13 +132,62 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	res := runner.Run(string(source), runner.Options{
+	opts := runner.Options{
 		Vars:      vars,
 		LogSink:   func(line string) { fmt.Fprintln(stderr, line) },
-		CheckOnly: mode == "check",
+		CheckOnly: mode != "run",
 		Send:      sends,
-	})
+	}
+	if mode == "export" {
+		return export(path, output, string(source), opts, stdout, stderr)
+	}
+	return report(path, mode, runner.Run(string(source), opts), stdout, stderr)
+}
 
+// export writes the program as a web page, if it loads as the page will load
+// it: the variables that aren't given have their default, and a picture has t.
+func export(path, output, source string, opts runner.Options, stdout, stderr io.Writer) int {
+	fail := func(err error) int {
+		fmt.Fprintf(stderr, "layer: %v\n", err)
+		return 1
+	}
+
+	page := webpage.Page{Name: strings.TrimSuffix(filepath.Base(path), ".layer"), Source: source, Vars: opts.Vars}
+	html, err := page.HTML()
+	if err != nil {
+		return fail(err)
+	}
+
+	loaded := opts
+	loaded.DefaultVars = true
+	if page.IsPicture() {
+		loaded.Vars = maps.Clone(opts.Vars)
+		loaded.Vars["t"] = int64(0)
+	}
+	if res := runner.Run(source, loaded); !res.Success {
+		return report(path, "check", res, stdout, stderr)
+	}
+
+	if output == "" {
+		// The name wasn't asked for: don't replace something else.
+		output = page.Name + ".html"
+		if old, err := os.ReadFile(output); err == nil && !webpage.IsExported(old) {
+			return fail(fmt.Errorf("%s exists and is not an exported page: choose a name with -o", output))
+		}
+	} else if program, err := os.Stat(path); err == nil {
+		if target, err := os.Stat(output); err == nil && os.SameFile(program, target) {
+			return fail(fmt.Errorf("-o %s is the program itself", output))
+		}
+	}
+	if err := os.WriteFile(output, []byte(html), 0o644); err != nil {
+		return fail(err)
+	}
+	fmt.Fprintln(stdout, output)
+	return 0
+}
+
+// report prints the outcome of a run or a check, and returns the exit status.
+func report(path, mode string, res runner.Result, stdout, stderr io.Writer) int {
 	if !res.Success {
 		for _, issue := range res.Errors {
 			fmt.Fprintf(stderr, "%s:%s\n", path, issue)

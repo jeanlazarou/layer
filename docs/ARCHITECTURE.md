@@ -44,7 +44,8 @@ built-ins that change files fail.
 | `pkg/interpreter` | Evaluation, built-in layers, static checks, errors, display (`Show`), stack description. |
 | `pkg/runner` | End-to-end runs with structured results. |
 | `pkg/sourcefile` | Splits a `.layer` file into editor parts (per-layer code, purity, blend mode, main). |
-| `cmd/layer` | CLI: `layer run [-D name=value] file`, `layer check file`. |
+| `cmd/layer` | CLI: `layer run [-D name=value] file`, `layer check file`, `layer export [-o page.html] file`. |
+| `pkg/webpage` | The page of `layer export`: `page.html`, built by `pnpm build:page` in the editor's folder, and what fills it. |
 | `cmd/wasm` | WebAssembly exports returning JSON: `executeLayer`, `describeLayer`, `parseLayerFile`. |
 
 ## Name resolution

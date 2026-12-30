@@ -12,6 +12,7 @@
 go run ./cmd/layer run ../examples/fibonacci.layer      # run; logs on stderr, result on stdout
 go run ./cmd/layer check ../examples/calculator.layer   # load + static checks, no main expression
 go run ./cmd/layer run -D env=dev app.layer             # seed variables for @layers conditions
+go run ./cmd/layer export ../examples/app_todo.layer    # app_todo.html: a web page that runs the program
 
 go build -o layer ./cmd/layer                           # or build a binary
 ```

@@ -1,6 +1,6 @@
 // A .layer file made ready to run outside the editor: by an exported page
 // (page.ts) or by another app (embed.ts).
-import { buildProgram, conditionNames, describeLocation, locateIssue, projectFromSplit, type Program, type Project } from '../program'
+import { buildProgram, describeLocation, locateIssue, projectFromSplit, type Program, type Project } from '../program'
 import type { Issue, Layer, RunResult, SplitResult } from '../types'
 import { callInterpreter, completeRun } from '../wasm/interpreter'
 
@@ -24,16 +24,13 @@ const describe = (issues: Issue[], program: Program, layers: Layer[]) =>
 
 /**
  * The program with these layers, run as the editor does: the active layers, the
- * variables their conditions read, and t for pictures. `given` are the variables
- * of a layer added by withData.
+ * variables, and t for pictures.
  */
-export function prepare(project: Project, layers: Layer[], vars: Values, given: Values = {}) {
+export function prepare(project: Project, layers: Layer[], vars: Values) {
   const program = buildProgram(layers, project.mainCode, project.blend)
-  const names = conditionNames(layers)
-  const set = { ...Object.fromEntries(Object.entries(vars).filter(([v]) => names.has(v))), ...given }
   const run = (options: { model?: unknown; messages?: unknown[]; t?: number } = {}): RunResult => {
     const { t = 0, ...app } = options
-    return completeRun(callInterpreter('executeLayer', program.source, JSON.stringify({ ...app, vars: program.usesScene ? { ...set, t } : set })))
+    return completeRun(callInterpreter('executeLayer', program.source, JSON.stringify({ ...app, vars: program.usesScene ? { ...vars, t } : vars })))
   }
   return { program, run, describe: (issues: Issue[]) => describe(issues, program, layers) }
 }

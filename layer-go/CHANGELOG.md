@@ -4,6 +4,15 @@ Complete history of the Go/WASM implementation migration.
 
 ---
 
+## December 30, 2026 - `layer export`
+
+- `layer export song.layer` writes `song.html`: a web page that runs the program without the editor or a network, the
+  same as the editor's button. `-o` chooses the file and `-D` gives values to variables.
+- Opening a file in the editor, and exported pages: without an `@layers` line all the layers were hidden, and of a layer
+  written in several `@layer` blocks only the last one was kept. Both now mean what `layer run` does with them.
+
+---
+
 ## December 29, 2026 - The `ui` layer is pure
 
 - `ui` is always pure, like `core`. A page is only a value: the runtime draws it and turns clicks into messages. It was

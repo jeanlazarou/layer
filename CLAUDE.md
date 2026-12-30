@@ -25,12 +25,14 @@ go run ./cmd/layer run ../examples/fibonacci.layer     # run a program
 go run ./cmd/layer check file.layer                    # load + static checks only
 go run ./cmd/layer run -D env=dev file.layer           # seed variables for @layers conditions
 go run ./cmd/layer run --send '"inc"' app.layer        # send messages to an app, print model + view
-./build-wasm.sh                        # writes ../visual-editor/frontend/public/{layer.wasm,wasm_exec.js}
+go run ./cmd/layer export app.layer    # app.html: the program as a web page (-o, -D)
+./build-wasm.sh                        # then pnpm build:page (below). Writes ../visual-editor/frontend/public/{layer.wasm,wasm_exec.js}
 node test_wasm_node.js                 # smoke-test the WASM build (run after build-wasm.sh)
 
 cd visual-editor/frontend              # package manager: pnpm
 pnpm dev                               # http://localhost:5173
 pnpm typecheck && pnpm lint && pnpm build   # typecheck/lint also cover e2e/
+pnpm build:page                        # layer-go/pkg/webpage/page.html, inside `layer export`; --check compares it
 pnpm build:player                      # dist-player/: the picture player for other apps (src/player/embed.ts)
 pnpm test:e2e                          # Playwright: builds, serves dist/ on :4173, runs e2e/*.spec.ts
 E2E_BASE_URL=https://jeanlazarou.github.io/layer/ pnpm test:e2e   # against the deployed site
@@ -174,8 +176,11 @@ with the output; an app's `# Send: <msg>` lines are sent in order and the final 
   (`Program.usesScene` decides whether `t` is passed). The stage re-runs by itself after any change, so App's own
   re-runs do nothing then (`rerun`, `rerunNowRef`). App only sees the time in quarter seconds (`sceneTime`), and
   only when a condition reads `t`. Shapes must keep every field: effects use `{s | ...}`, which can't add one.
-- Exported pages (`src/exportPage.ts`): one `.html` with the gzipped interpreter, the `.layer` source and the player,
-  `src/player/page.ts`, bundled into a string by `playerPlugin.ts` (`virtual:player`). The player must not import
+- Exported pages: one `.html` with the gzipped interpreter, the player `src/player/page.ts` and the `.layer` source.
+  `pagePlugin.ts` builds it without a program (`page.html`, with `%LAYER_…%` marks); `src/exportPage.ts` (editor) and
+  `layer-go/pkg/webpage` (`layer export`, which embeds a committed copy) fill it in, and must do it alike. After a
+  change to the player, `program.ts` or the interpreter, run `pnpm build:page`: a Go test and CI fail on an old copy.
+  Pages run what `pkg/sourcefile` splits, not the file itself: the split must keep its meaning. The player must not import
   React or MUI, nor fetch anything; it shares `program.ts`, `scene.ts`, `uiXml.ts`, `padSpec.ts` and
   `wasm/interpreter.ts` with the editor. A new ui component needs drawing twice: `UIPreview.tsx` and
   `player/view.ts`, which must reuse elements (a recreated input loses the focus at every key). The e2e tests open

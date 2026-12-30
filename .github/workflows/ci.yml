@@ -79,6 +79,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
+      # The page inside the layer command. Then a fresh one, with the
+      # interpreter built above, for the browser tests of `layer export`.
+      - name: The exported page is up to date
+        run: pnpm build:page --check && pnpm build:page
       - run: pnpm build
 
       - name: Install Playwright's Chromium

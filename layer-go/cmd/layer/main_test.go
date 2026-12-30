@@ -195,3 +195,98 @@ func TestParseValue(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIExport(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		t.Helper()
+		content, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+	write("a&b.layer", "@layers [core, extra if env == \"dev\"]\n@layer extra { }\n\"</script> %LAYER_TITLE%\"")
+
+	code, stdout, stderr := runCLI(t, "export", "-D", "env=dev", "-D", "size=2.0", "a&b.layer")
+	if code != 0 || stdout != "a&b.html\n" {
+		t.Fatalf("exit %d, %q\n%s", code, stdout, stderr)
+	}
+	page := read("a&b.html")
+	for _, want := range []string{
+		"<title>a&amp;b</title>",
+		`<html lang="en" class="">`,
+		`"vars":{"env":"dev","size":2.0}`,
+		// Text of the program ends no script element and isn't replaced.
+		`\"\u003c/script\u003e %LAYER_TITLE%\"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page doesn't contain %s", want)
+		}
+	}
+
+	// A picture gets t from the page, and a variable without a value its default.
+	write("picture.layer", "@layers [core, ui, late if speed > 2]\n@layer late { }\nscene({shapes: [circle({x: t})]})")
+	if code, _, stderr := runCLI(t, "export", "-o", "p.html", "picture.layer"); code != 0 {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	if !strings.Contains(read("p.html"), `<html lang="en" class="scene">`) {
+		t.Error("the page of a picture is not dark")
+	}
+
+	// The program isn't run: it would have its effects here.
+	write("effect.layer", "@layers [core, data]\nwrite_file(\"made.txt\", \"x\")")
+	if code, _, stderr := runCLI(t, "export", "effect.layer"); code != 0 {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	if _, err := os.Stat("made.txt"); err == nil {
+		t.Error("export ran the program")
+	}
+}
+
+func TestCLIExportRefuses(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for name, content := range map[string]string{
+		"bad.layer":  "@layers [core]\nnope(1)",
+		"page.layer": "@layers [core]\n1 + 1",
+		"page.html":  "<p>written by hand</p>",
+	} {
+		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"export", "bad.layer"}, "bad.layer:2:1: check error: undefined name 'nope'"},
+		{[]string{"export", "page.layer"}, "page.html exists and is not an exported page: choose a name with -o"},
+		{[]string{"export", "-o", "page.layer", "page.layer"}, "-o page.layer is the program itself"},
+		{[]string{"export", "-D", "x=inf", "page.layer"}, "variable x: "},
+		{[]string{"export", "--send", "1", "page.layer"}, "flag provided but not defined"},
+		{[]string{"run", "-o", "x.html", "page.layer"}, "flag provided but not defined"},
+	} {
+		if code, _, stderr := runCLI(t, c.args...); code == 0 || !strings.Contains(stderr, c.want) {
+			t.Errorf("%v: exit %d, %s", c.args, code, stderr)
+		}
+	}
+	if _, err := os.Stat("bad.html"); err == nil {
+		t.Error("a program with errors was exported")
+	}
+	if page, _ := os.ReadFile("page.html"); string(page) != "<p>written by hand</p>" {
+		t.Error("a page written by hand was replaced")
+	}
+	// Asked for by name, or made by an export before, it is replaced.
+	for _, args := range [][]string{{"export", "-o", "page.html", "page.layer"}, {"export", "page.layer"}} {
+		if code, _, stderr := runCLI(t, args...); code != 0 {
+			t.Errorf("%v: exit %d, %s", args, code, stderr)
+		}
+	}
+}
